@@ -53,6 +53,7 @@ orderBookerRouter.patch(
   "/:id",
   asyncHandler(async (req, res) => {
     const data = OrderBookerUpdateSchema.parse(req.body);
+
     const booker = await updateOrderBooker(
       req.params.id,
       data,
@@ -67,6 +68,7 @@ orderBookerRouter.put(
   "/:id",
   asyncHandler(async (req, res) => {
     const data = OrderBookerUpdateSchema.parse(req.body);
+
     const booker = await updateOrderBooker(
       req.params.id,
       data,

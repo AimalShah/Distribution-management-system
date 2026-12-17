@@ -1,9 +1,31 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
-import { ThemeSwitch } from "./ThemeSwitch";
+import { api } from "../../lib/api";
+import { formatMoney } from "../../lib/format";
 import { CompanySwitcher } from "./CompanySwitcher";
 import type { NotificationItem } from "../../data/mockData";
+
+interface ProductSearchResult {
+  id: string;
+  name: string;
+  productCode: string;
+  sellingPrice?: number;
+}
+
+interface CustomerSearchResult {
+  id: string;
+  name: string;
+  customerCode?: string;
+  city?: string | null;
+}
+
+interface SaleSearchResult {
+  id: string;
+  saleCode: string;
+  totalAmount?: number;
+  customer?: { name?: string | null } | null;
+}
 
 interface TopbarProps {
   onToggleSidebar?: () => void;
@@ -12,26 +34,25 @@ interface TopbarProps {
   notifications?: NotificationItem[];
   onMarkNotificationsRead?: () => void;
   unreadCount?: number;
-  sales?: any[];
-  lowStock?: any[];
   onShowToast?: (title: string, message: string) => void;
 }
 
 export function Topbar({
   onToggleSidebar = () => {},
-  isDark = false,
-  onToggleDarkMode = () => {},
   notifications = [],
   onMarkNotificationsRead = () => {},
   unreadCount = 0,
-  sales = [],
-  lowStock = [],
-  onShowToast = () => {},
 }: TopbarProps) {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [showSearch, setShowSearch] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [productResults, setProductResults] = useState<ProductSearchResult[]>([]);
+  const [customerResults, setCustomerResults] = useState<CustomerSearchResult[]>([]);
+  const [saleResults, setSaleResults] = useState<SaleSearchResult[]>([]);
   const [showNotif, setShowNotif] = useState(false);
   const [showUser, setShowUser] = useState(false);
 
@@ -42,14 +63,85 @@ export function Topbar({
   useEffect(() => {
     const outside = (e: MouseEvent) => {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) setShowSearch(false);
+
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) setShowNotif(false);
+
       if (userRef.current && !userRef.current.contains(e.target as Node)) setShowUser(false);
     };
+
     document.addEventListener("mousedown", outside);
+
     return () => document.removeEventListener("mousedown", outside);
   }, []);
 
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+
+    if (!trimmed) {
+      setDebouncedQuery("");
+      setProductResults([]);
+      setCustomerResults([]);
+      setSaleResults([]);
+      setIsSearching(false);
+      setSearchFailed(false);
+
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setDebouncedQuery(trimmed);
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (!debouncedQuery) return;
+
+    let cancelled = false;
+    setIsSearching(true);
+    setSearchFailed(false);
+
+    const encoded = encodeURIComponent(debouncedQuery);
+
+    void Promise.allSettled([
+      api.get<{ data?: ProductSearchResult[] }>(`/products?page=1&pageSize=5&search=${encoded}`),
+      api.get<{ data?: CustomerSearchResult[] }>(`/customers?page=1&pageSize=5&search=${encoded}`),
+      api.get<{ data?: SaleSearchResult[] }>(`/sales?page=1&pageSize=5&search=${encoded}`),
+    ]).then(([productsRes, customersRes, salesRes]) => {
+      if (cancelled) return;
+
+      const allFailed =
+        productsRes.status === "rejected" &&
+        customersRes.status === "rejected" &&
+        salesRes.status === "rejected";
+
+      setSearchFailed(allFailed);
+      setProductResults(
+        productsRes.status === "fulfilled" && Array.isArray(productsRes.value?.data)
+          ? productsRes.value.data
+          : []
+      );
+      setCustomerResults(
+        customersRes.status === "fulfilled" && Array.isArray(customersRes.value?.data)
+          ? customersRes.value.data
+          : []
+      );
+      setSaleResults(
+        salesRes.status === "fulfilled" && Array.isArray(salesRes.value?.data)
+          ? salesRes.value.data
+          : []
+      );
+      setIsSearching(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery]);
+
   const displayName = user?.name ?? "User";
+
   const initials = displayName
     .split(/\s+/)
     .map((p: string) => p[0])
@@ -57,17 +149,16 @@ export function Topbar({
     .toUpperCase()
     .slice(0, 2);
 
-  const filteredSales = sales.filter(
-    (s) =>
-      s.saleCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (s.customerName && s.customerName.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+  const hasResults =
+    productResults.length > 0 || customerResults.length > 0 || saleResults.length > 0;
 
-  const filteredProducts = lowStock.filter(
-    (p) =>
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.sku.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const pendingSearch = isSearching || searchQuery.trim() !== debouncedQuery;
+
+  const handleNavigateResult = (path: string) => {
+    setShowSearch(false);
+    setSearchQuery("");
+    navigate(path);
+  };
 
   return (
     <header className="sticky w-full  top-0 z-30 flex items-center justify-between gap-3 h-14 px-4 border-b border-stone-200 bg-white/90 backdrop-blur-sm">
@@ -105,47 +196,87 @@ export function Topbar({
         </div>
 
         {showSearch && (searchQuery.trim().length > 0) && (
-          <div className="absolute top-full left-0 right-0 mt-1 rounded-lg border border-stone-200 bg-white shadow-lg overflow-hidden z-40">
-            {filteredProducts.length > 0 && (
-              <div className="border-b border-stone-100">
-                <div className="px-3 py-1.5 text-[11px] font-semibold uppercase text-stone-400">Products</div>
-                {filteredProducts.slice(0, 4).map((p: any) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between text-sm"
-                    onClick={() => { setShowSearch(false); setSearchQuery(""); navigate("/products"); }}
-                  >
-                    <div>
-                      <div className="font-medium text-stone-900">{p.name}</div>
-                      <div className="text-xs text-stone-400">SKU: {p.sku}</div>
-                    </div>
-                    <span className="text-xs font-semibold bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded-full">{p.currentStock} left</span>
-                  </button>
-                ))}
+          <div className="absolute top-full left-0 right-0 mt-1 rounded-lg border border-stone-200 bg-white shadow-lg overflow-hidden z-40 max-h-96 overflow-y-auto">
+            {pendingSearch && !hasResults ? (
+              <div className="p-4 text-center text-sm text-stone-400">Searching...</div>
+            ) : searchFailed ? (
+              <div className="p-4 text-center text-sm text-red-500">
+                Search failed. Please try again.
               </div>
-            )}
-            {filteredSales.length > 0 && (
-              <div>
-                <div className="px-3 py-1.5 text-[11px] font-semibold uppercase text-stone-400">Recent Sales</div>
-                {filteredSales.slice(0, 4).map((s: any) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between text-sm"
-                    onClick={() => { setShowSearch(false); setSearchQuery(""); navigate("/sales"); }}
-                  >
-                    <div>
-                      <div className="font-medium text-stone-900">{s.saleCode}</div>
-                      <div className="text-xs text-stone-400">{s.customerName}</div>
-                    </div>
-                    <span className="text-sm font-semibold text-amber-600">Rs {(s.amount ?? s.total ?? 0).toFixed(2)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {filteredProducts.length === 0 && filteredSales.length === 0 && (
+            ) : !hasResults ? (
               <div className="p-4 text-center text-sm text-stone-400">No results found</div>
+            ) : (
+              <>
+                {productResults.length > 0 && (
+                  <div className="border-b border-stone-100 last:border-b-0">
+                    <div className="px-3 py-1.5 text-[11px] font-semibold uppercase text-stone-400">Products</div>
+                    {productResults.slice(0, 4).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between text-sm"
+                        onClick={() => handleNavigateResult(`/products/${p.id}/edit`)}
+                      >
+                        <div>
+                          <div className="font-medium text-stone-900">{p.name}</div>
+                          <div className="text-xs text-stone-400">SKU: {p.productCode}</div>
+                        </div>
+                        {p.sellingPrice !== undefined && (
+                          <span className="text-xs font-semibold text-stone-600">
+                            {formatMoney(p.sellingPrice)}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {customerResults.length > 0 && (
+                  <div className="border-b border-stone-100 last:border-b-0">
+                    <div className="px-3 py-1.5 text-[11px] font-semibold uppercase text-stone-400">Customers</div>
+                    {customerResults.slice(0, 4).map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between text-sm"
+                        onClick={() => handleNavigateResult(`/customers/${c.id}/ledger`)}
+                      >
+                        <div>
+                          <div className="font-medium text-stone-900">{c.name}</div>
+                          {c.customerCode && (
+                            <div className="text-xs text-stone-400">{c.customerCode}</div>
+                          )}
+                        </div>
+                        {c.city && (
+                          <span className="text-xs text-stone-500">{c.city}</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {saleResults.length > 0 && (
+                  <div>
+                    <div className="px-3 py-1.5 text-[11px] font-semibold uppercase text-stone-400">Sales Invoices</div>
+                    {saleResults.slice(0, 4).map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between text-sm"
+                        onClick={() => handleNavigateResult(`/sales/${s.id}/edit`)}
+                      >
+                        <div>
+                          <div className="font-medium text-stone-900">{s.saleCode}</div>
+                          {s.customer?.name && (
+                            <div className="text-xs text-stone-400">{s.customer.name}</div>
+                          )}
+                        </div>
+                        <span className="text-sm font-semibold text-amber-600">
+                          {formatMoney(s.totalAmount ?? 0)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -235,12 +366,6 @@ export function Topbar({
                 onClick={() => { setShowUser(false); navigate("/users"); }}
               >
                 Team & Users
-              </button>
-              <button
-                className="w-full text-left px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 text-left"
-                onClick={() => { setShowUser(false); navigate("/billing"); }}
-              >
-                Billing
               </button>
               <div className="border-t border-stone-100">
                 <button

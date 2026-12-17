@@ -32,6 +32,7 @@ vi.mock("../../lib/api", () => ({
         message: err.message || fallback,
       };
     }
+
     return {
       origin: "server",
       status: 400,
@@ -52,7 +53,9 @@ beforeAll(() => {
   };
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => {};
+
   Element.prototype.releasePointerCapture = () => {};
+
   Element.prototype.scrollIntoView = () => {};
 });
 
@@ -89,9 +92,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   apiGet.mockImplementation((url: string) => {
     if (url.startsWith("/customers")) return Promise.resolve({ data: mockCustomers });
+
     if (url.startsWith("/products")) return Promise.resolve({ data: mockProducts });
+
     if (url.includes("/members")) return Promise.resolve([{ id: "mem_1", role: "salesman", user: { id: "usr_1", name: "Alice Sales" } }]);
+
     if (url.startsWith("/order-bookers")) return Promise.resolve([{ id: "ob_1", code: "OB-001", name: "Bob Booker" }]);
+
     return Promise.resolve({});
   });
 });

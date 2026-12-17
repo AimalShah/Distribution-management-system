@@ -1,7 +1,12 @@
 import request from "supertest";
 import express, { type Express } from "express";
 import { describe, expect, it } from "vitest";
-import { credentialEntryLimiter, authSurfaceLimiter } from "./rate-limit";
+import {
+  apiLimiter,
+  authSurfaceLimiter,
+  credentialEntryLimiter,
+  pdfLimiter,
+} from "./rate-limit";
 
 /** Mount a limiter on a bare app, reading client addresses from X-Forwarded-For. */
 const limiterApp = (...limiters: express.RequestHandler[]): Express => {
@@ -75,5 +80,45 @@ describe("per-address isolation", () => {
     const fresh = await request(app).post("/fail").set("X-Forwarded-For", "198.20.10.1");
 
     expect(fresh.status).toBe(401);
+  });
+});
+
+describe("pdfLimiter", () => {
+  const app = limiterApp(pdfLimiter);
+  app.get("/doc/pdf", (_req, res) => res.status(200).send("pdf"));
+
+  it("allows up to 20 PDF requests per window from one address, then 429s", async () => {
+    const allowed = Array.from({ length: 20 }, () =>
+      request(app).get("/doc/pdf").set("X-Forwarded-For", "202.10.0.1")
+    );
+
+    for (const res of await Promise.all(allowed)) expect(res.status).toBe(200);
+
+    const blocked = await request(app)
+      .get("/doc/pdf")
+      .set("X-Forwarded-For", "202.10.0.1");
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toMatchObject({ code: "RATE_LIMITED" });
+  });
+});
+
+describe("apiLimiter", () => {
+  const app = limiterApp(apiLimiter);
+  app.get("/items", (_req, res) => res.json({ ok: true }));
+
+  it("allows up to 300 API requests per window from one address, then 429s", async () => {
+    const allowed = Array.from({ length: 300 }, () =>
+      request(app).get("/items").set("X-Forwarded-For", "203.10.0.1")
+    );
+
+    for (const res of await Promise.all(allowed)) expect(res.status).toBe(200);
+
+    const blocked = await request(app)
+      .get("/items")
+      .set("X-Forwarded-For", "203.10.0.1");
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toMatchObject({ code: "RATE_LIMITED" });
   });
 });

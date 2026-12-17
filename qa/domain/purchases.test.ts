@@ -351,4 +351,47 @@ describe("purchases — delete & soft-delete semantics (F-11)", () => {
     expect(second.status).toBe(404);
     expect(second.body?.code).toBe("PURCHASE_NOT_FOUND");
   });
+
+  it("deleting a batch-tracked purchase reverses its batch exactly once without going negative", async () => {
+    const p = await newProduct("po-del-batch", 10);
+    const batchNum = unique("B-REV");
+
+    const po = await createPurchase(
+      t,
+      t.supplier.id,
+      [{ productId: p.id, quantity: 12, unitCost: 10 }],
+      { batchNumber: batchNum }
+    );
+
+    expect((await inventoryRow(t, p.id)).quantityOnHand).toBe(12);
+    const beforeBatches = await batchQuantities(t, p.id);
+    expect(beforeBatches.find((b) => b.batchNumber === batchNum)?.quantityRemaining).toBe(12);
+
+    await expectOk(raw("delete", `/purchases/${po.id}`));
+
+    expect((await inventoryRow(t, p.id)).quantityOnHand).toBe(0);
+    const afterBatches = await batchQuantities(t, p.id);
+    expect(afterBatches.find((b) => b.batchNumber === batchNum)?.quantityRemaining).toBe(0);
+  });
+
+  it("soft-deleted purchase is blocked from PURCHASE returns and excluded from purchase reports", async () => {
+    const p = await newProduct("po-del-rpt", 15);
+    const po = await createPurchase(t, t.supplier.id, [{ productId: p.id, quantity: 4, unitCost: 15 }]);
+
+    await expectOk(raw("delete", `/purchases/${po.id}`));
+
+    const retRes = await raw("post", "/returns", {
+      returnType: "PURCHASE",
+      purchaseId: po.id,
+      reason: "Return after delete",
+      items: [{ productId: p.id, quantity: 1 }],
+    });
+
+    expect(retRes.status).toBe(400);
+    expect(retRes.body?.code).toBe("PURCHASE_NOT_IN_ORGANIZATION");
+
+    const rptRes = await expectOk(raw("get", "/reports/purchase/by-product"));
+    const rows = rptRes.body as Array<{ productId: string }>;
+    expect(rows.find((r) => r.productId === p.id)).toBeUndefined();
+  });
 });

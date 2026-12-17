@@ -55,7 +55,8 @@ export async function createStaff(
 ) {
   const callerMembership = await requireElevatedMember(
     callerUserId,
-    organizationId
+    organizationId,
+    "create"
   );
 
   // Creating the *user* with the owner role is granting ownership. Only an
@@ -176,7 +177,8 @@ export async function setMemberStatus(
 
   const callerMembership = await requireElevatedMember(
     callerUserId,
-    target.organizationId
+    target.organizationId,
+    "update"
   );
 
   if (data.active === false) {

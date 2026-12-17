@@ -31,6 +31,7 @@ const LOCAL_DEFAULT =
   "postgresql://medusa_db:pass1234@localhost:5432/dms_qa_test";
 
 const explicit = process.env.QA_TEST_DATABASE_URL?.trim();
+
 const fromEnv = process.env.DATABASE_URL?.trim();
 
 if (explicit) {

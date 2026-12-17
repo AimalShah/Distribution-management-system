@@ -137,6 +137,7 @@ export function parseSkuFormat(
   format: string
 ): { ok: true; tokens: { token: string; length?: number }[] } | { ok: false; unknown: string[] } {
   const tokens = tokensIn(format);
+
   const unknown = tokens
     .map((entry) => entry.token)
     .filter((token) => !(SKU_TOKENS as readonly string[]).includes(token));

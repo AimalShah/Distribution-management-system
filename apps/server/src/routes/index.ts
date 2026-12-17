@@ -16,6 +16,7 @@ import { roleRouter } from "./role";
 import { saleRouter } from "./sale";
 import { settingsRouter } from "./settings";
 import { supplierRouter } from "./supplier";
+import { supplierPaymentRouter } from "./supplier-payment";
 import { auditRouter } from "./audit";
 import { creditRouter } from "./credit";
 import { orderBookerRouter } from "./order-booker";
@@ -63,6 +64,7 @@ const PERMISSIONS: RoutePermissionTable = {
   customers: { resource: "customers" },
   payments: { resource: "customers" },
   suppliers: { resource: "suppliers" },
+  "supplier-payments": { resource: "suppliers" },
   categories: { resource: "categories" },
   brands: { resource: "brands" },
   settings: { resource: "settings" },
@@ -102,6 +104,8 @@ apiRouter.use("/customers", customerRouter);
 apiRouter.use("/payments", paymentRouter);
 
 apiRouter.use("/suppliers", supplierRouter);
+
+apiRouter.use("/supplier-payments", supplierPaymentRouter);
 
 apiRouter.use("/categories", categoryRouter);
 

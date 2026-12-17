@@ -78,14 +78,14 @@ export async function getCreditOverview(organizationId: string) {
 
     const now = Date.now();
 
-    // Per-customer running totals, all in whole money units; store credit math
-    // keeps paise precision to match the payment flow's own guard.
+    // Per-customer running totals, all in exact integer paise so money
+    // arithmetic never drifts under IEEE-754 floating point.
     type Row = {
       customerId: string;
-      unpaid: number;
-      overdueUnpaid: number;
+      unpaidPaise: bigint;
+      overdueUnpaidPaise: bigint;
       returnCreditPaise: bigint;
-      unallocated: number;
+      unallocatedPaise: bigint;
       storeCreditUsedPaise: bigint;
       oldestOverdueAt: Date | null;
     };
@@ -98,10 +98,10 @@ export async function getCreditOverview(organizationId: string) {
       if (!row) {
         row = {
           customerId,
-          unpaid: 0,
-          overdueUnpaid: 0,
+          unpaidPaise: 0n,
+          overdueUnpaidPaise: 0n,
           returnCreditPaise: 0n,
-          unallocated: 0,
+          unallocatedPaise: 0n,
           storeCreditUsedPaise: 0n,
           oldestOverdueAt: null,
         };
@@ -113,14 +113,14 @@ export async function getCreditOverview(organizationId: string) {
 
     for (const sale of sales) {
       const row = rowFor(sale.customerId);
-      const remaining = toMoneyNumber(sale.totalAmount) - toMoneyNumber(sale.amountPaid ?? 0);
+      const remainingPaise = toPaise(sale.totalAmount) - toPaise(sale.amountPaid ?? 0);
 
-      if (remaining <= 0.005) continue;
+      if (remainingPaise <= 0n) continue;
 
-      row.unpaid += remaining;
+      row.unpaidPaise += remainingPaise;
 
       if (!sale.dueDate || sale.dueDate.getTime() < now) {
-        row.overdueUnpaid += remaining;
+        row.overdueUnpaidPaise += remainingPaise;
 
         if (sale.dueDate && (!row.oldestOverdueAt || sale.dueDate < row.oldestOverdueAt)) {
           row.oldestOverdueAt = sale.dueDate;
@@ -142,7 +142,7 @@ export async function getCreditOverview(organizationId: string) {
     }
 
     for (const entry of unallocatedRows) {
-      rowFor(entry.customerId).unallocated = toMoneyNumber(entry._sum.amount ?? 0);
+      rowFor(entry.customerId).unallocatedPaise = toPaise(entry._sum.amount ?? 0);
     }
 
     for (const entry of storeCreditRows) {
@@ -153,20 +153,38 @@ export async function getCreditOverview(organizationId: string) {
     // as a whole, so they are applied to the overdue part first — a customer
     // whose only unpaid invoices are overdue stays overdue to zero, not to a
     // positive remainder of an already-settled debt.
+    let summaryBalanceDuePaise = 0n;
+    let summaryOverduePaise = 0n;
+    let summaryStoreCreditPaise = 0n;
+    let overLimitCount = 0;
+
     const customerRows = customers.map((customer) => {
       const row = rows.get(customer.id);
 
-      const unpaid = row?.unpaid ?? 0;
-      const overdueUnpaid = row?.overdueUnpaid ?? 0;
-      const returnCredit = Number(fromPaise(row?.returnCreditPaise ?? 0n));
-      const unallocated = row?.unallocated ?? 0;
-      const offsets = returnCredit + unallocated;
+      const unpaidPaise = row?.unpaidPaise ?? 0n;
+      const overdueUnpaidPaise = row?.overdueUnpaidPaise ?? 0n;
+      const returnCreditPaise = row?.returnCreditPaise ?? 0n;
+      const unallocatedPaise = row?.unallocatedPaise ?? 0n;
+      const offsetsPaise = returnCreditPaise + unallocatedPaise;
 
-      const balanceDue = Math.max(0, Math.round((unpaid - offsets) * 100) / 100);
-      const overdueRaw = Math.max(0, Math.round((overdueUnpaid - offsets) * 100) / 100);
-      const overdue = Math.min(overdueRaw, balanceDue);
-      const storeCreditPaise = (row?.returnCreditPaise ?? 0n) - (row?.storeCreditUsedPaise ?? 0n);
-      const storeCredit = storeCreditPaise > 0n ? Number(fromPaise(storeCreditPaise)) : 0;
+      const balanceDuePaise = unpaidPaise > offsetsPaise ? unpaidPaise - offsetsPaise : 0n;
+      const overdueRawPaise = overdueUnpaidPaise > offsetsPaise ? overdueUnpaidPaise - offsetsPaise : 0n;
+      const overduePaise = overdueRawPaise < balanceDuePaise ? overdueRawPaise : balanceDuePaise;
+      const storeCreditRawPaise = returnCreditPaise - (row?.storeCreditUsedPaise ?? 0n);
+      const storeCreditPaise = storeCreditRawPaise > 0n ? storeCreditRawPaise : 0n;
+
+      const creditLimitPaise = toPaise(customer.creditLimit ?? 0);
+      summaryBalanceDuePaise += balanceDuePaise;
+      summaryOverduePaise += overduePaise;
+      summaryStoreCreditPaise += storeCreditPaise;
+
+      if (creditLimitPaise > 0n && balanceDuePaise >= creditLimitPaise) {
+        overLimitCount += 1;
+      }
+
+      const balanceDue = fromPaise(balanceDuePaise);
+      const overdue = fromPaise(overduePaise);
+      const storeCredit = fromPaise(storeCreditPaise);
 
       return {
         customerId: customer.id,
@@ -175,20 +193,16 @@ export async function getCreditOverview(organizationId: string) {
         creditLimit: toMoneyNumber(customer.creditLimit ?? 0),
         balanceDue,
         overdue,
-        oldestOverdueAt: overdue > 0 ? (row?.oldestOverdueAt ?? null) : null,
+        oldestOverdueAt: overduePaise > 0n ? (row?.oldestOverdueAt ?? null) : null,
         storeCredit,
       };
     });
 
-    const round2 = (v: number) => Math.round(v * 100) / 100;
-
     const summary = {
-      balanceDue: round2(customerRows.reduce((sum, c) => sum + c.balanceDue, 0)),
-      overdue: round2(customerRows.reduce((sum, c) => sum + c.overdue, 0)),
-      totalStoreCredit: round2(customerRows.reduce((sum, c) => sum + c.storeCredit, 0)),
-      overLimitCount: customerRows.filter(
-        (c) => c.creditLimit > 0 && c.balanceDue >= c.creditLimit
-      ).length,
+      balanceDue: fromPaise(summaryBalanceDuePaise),
+      overdue: fromPaise(summaryOverduePaise),
+      totalStoreCredit: fromPaise(summaryStoreCreditPaise),
+      overLimitCount,
     };
 
     return {

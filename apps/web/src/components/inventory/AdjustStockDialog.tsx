@@ -136,7 +136,7 @@ export function AdjustStockDialog({
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {InventoryMovementValues.map((type) => (
+                      {InventoryMovementValues.filter((type) => type !== "TRANSFER").map((type) => (
                         <SelectItem key={type} value={type}>
                           {type === "IN" && "Add Stock (IN)"}
                           {type === "OUT" && "Remove Stock (OUT)"}
@@ -144,7 +144,6 @@ export function AdjustStockDialog({
                           {type === "RETURN" && "Return Stock (RETURN)"}
                           {type === "DAMAGED" && "Damaged Write-off (DAMAGED)"}
                           {type === "EXPIRED" && "Expired Write-off (EXPIRED)"}
-                          {type === "TRANSFER" && "Stock Transfer (TRANSFER)"}
                         </SelectItem>
                       ))}
                     </SelectContent>

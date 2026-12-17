@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import type { DateRange } from "react-day-picker";
-import { RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw } from "lucide-react";
 import {
   Button,
   DateRangePicker,
@@ -20,14 +20,18 @@ import { InventoryReportTab } from "../components/reports/InventoryReportTab";
 import { BrandReportTab } from "../components/reports/BrandReportTab";
 import { AgingReportTab } from "../components/reports/AgingReportTab";
 import { ListPageHeader } from "../components/list/ListPageHeader";
-import { fetcher } from "../lib/api";
+import { fetcher, failureMessage } from "../lib/api";
 import useSWR from "swr";
 
 export default function ReportsPage() {
   const [period, setPeriod] = useState<string>("monthly");
   const [selectedBrandId, setSelectedBrandId] = useState<string>("");
 
-  const { data: brandsData } = useSWR<{ data: Array<{ id: string; name: string }> }>(
+  const {
+    data: brandsData,
+    error: brandsError,
+    mutate: mutateBrands,
+  } = useSWR<{ data: Array<{ id: string; name: string }> }>(
     "/brands?pageSize=100",
     fetcher
   );
@@ -156,27 +160,48 @@ export default function ReportsPage() {
           />
 
           <span className="text-xs font-medium text-muted-foreground ml-3 mr-1">Brand:</span>
-          <Select
-            value={selectedBrandId || "all"}
-            onValueChange={(val) => {
-              setSelectedBrandId(val === "all" ? "" : val);
-            }}
-          >
-            <SelectTrigger
-              data-testid="brand-filter-select"
-              className="w-[160px] h-9 text-xs rounded-lg bg-background"
+          {brandsError ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive"
             >
-              <SelectValue placeholder="All Brands" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Brands</SelectItem>
-              {brands.map((b) => (
-                <SelectItem key={b.id} value={b.id}>
-                  {b.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {failureMessage(brandsError, "Failed to load brands")}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void mutateBrands()}
+                className="h-6 px-2 text-xs"
+              >
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <Select
+              value={selectedBrandId || "all"}
+              onValueChange={(val) => {
+                setSelectedBrandId(val === "all" ? "" : val);
+              }}
+            >
+              <SelectTrigger
+                data-testid="brand-filter-select"
+                className="w-[160px] h-9 text-xs rounded-lg bg-background"
+              >
+                <SelectValue placeholder="All Brands" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Brands</SelectItem>
+                {brands.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       </div>
 

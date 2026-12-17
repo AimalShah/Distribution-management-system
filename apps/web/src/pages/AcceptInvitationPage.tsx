@@ -53,6 +53,7 @@ export default function AcceptInvitationPage() {
         } else if (res?.data) {
           const rawData = res.data as Record<string, unknown>;
           const nestedOrg = rawData.organization as { name?: string } | undefined;
+
           const orgName = (typeof rawData.organizationName === "string" ? rawData.organizationName : undefined) ||
             nestedOrg?.name ||
             "the organization";

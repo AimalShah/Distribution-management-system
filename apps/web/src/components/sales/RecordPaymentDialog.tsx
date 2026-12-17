@@ -76,6 +76,7 @@ export function RecordPaymentDialog({
         setSaleId("");
         setAmount("");
       }
+
       setMethod("Cash");
       setReference("");
       setNote("");
@@ -94,6 +95,7 @@ export function RecordPaymentDialog({
   );
 
   const customers = ((customerData?.data ?? []) as CustomerOption[]).filter((c) => c.isActive);
+
   const sales = ((saleData?.data ?? []) as SaleOption[]).filter(
     (s) => s.id === defaultSale?.id || s.amountPaid < s.totalAmount
   );
@@ -119,8 +121,11 @@ export function RecordPaymentDialog({
       };
 
       if (saleId) payload.saleId = saleId;
+
       if (reference.trim()) payload.reference = reference.trim();
+
       if (note.trim()) payload.note = note.trim();
+
       if (paidAt) payload.paidAt = new Date(paidAt).toISOString();
 
       await api.post("/payments", payload);
@@ -186,6 +191,7 @@ export function RecordPaymentDialog({
             onValueChange={(v) => {
               setSaleId(v);
               const sale = sales.find((s) => s.id === v);
+
               if (sale) {
                 const rem = Math.max(0, sale.totalAmount - sale.amountPaid);
                 setAmount(rem > 0 ? String(rem) : "");

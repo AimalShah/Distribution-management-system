@@ -31,6 +31,7 @@ import { AddInventoryDialog } from "../components/inventory/AddInventoryDialog";
 import { Batches } from "./inventory/Batches";
 import { PageHead } from "../components/list/PageHead";
 import { ListTablePanel } from "../components/list/ListTablePanel";
+import { LoadErrorState } from "../components/list/LoadErrorState";
 import { StatChip } from "../components/list/StatChip";
 
 export interface InventoryRow {
@@ -104,7 +105,9 @@ export default function InventoryPage() {
   // Data fetching
   const {
     data: inventoryData,
+    error: inventoryError,
     isLoading: inventoryLoading,
+    mutate: mutateInventory,
   } = useSWR(
     `/inventory?page=${inventoryPage}&pageSize=${inventoryPageSize}`,
     fetcher
@@ -112,7 +115,9 @@ export default function InventoryPage() {
 
   const {
     data: logsData,
+    error: logsError,
     isLoading: logsLoading,
+    mutate: mutateLogs,
   } = useSWR(
     `/inventory/logs?page=${logPage}&pageSize=${logPageSize}`,
     fetcher
@@ -276,12 +281,15 @@ export default function InventoryPage() {
         header: "Movement",
         cell: ({ row }) => {
           const type = row.original.movementType;
+
           if (type === "IN" || type === "RETURN") {
             return <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30">{type}</Badge>;
           }
+
           if (type === "DAMAGED" || type === "EXPIRED") {
             return <Badge variant="destructive">{type}</Badge>;
           }
+
           return <Badge variant="secondary">{type}</Badge>;
         },
       },
@@ -410,6 +418,8 @@ export default function InventoryPage() {
           <ListTablePanel
             isLoading={inventoryLoading}
             isEmpty={inventoryItems.length === 0}
+            error={inventoryError}
+            onRetry={() => void mutateInventory()}
             search={{
               value: inventorySearch,
               onChange: (value) => {
@@ -463,7 +473,9 @@ export default function InventoryPage() {
         <TabsContent value="logs" className="space-y-4">
           <div className="card p-0 overflow-hidden">
             <div className="p-4 sm:p-5">
-              {logsLoading ? (
+              {logsError && !logsLoading && logItems.length === 0 ? (
+                <LoadErrorState error={logsError} onRetry={() => void mutateLogs()} />
+              ) : logsLoading ? (
                 <div className="space-y-2 py-4">
                   <Skeleton className="h-10 w-full" />
                   <Skeleton className="h-10 w-full" />
@@ -472,14 +484,19 @@ export default function InventoryPage() {
                   <Skeleton className="h-10 w-full" />
                 </div>
               ) : logItems.length > 0 ? (
-                <DataTable
-                  columns={logColumns}
-                  data={logItems}
-                  pageCount={logsData?.pageCount ?? 1}
-                  pageIndex={logPage - 1}
-                  pageSize={logPageSize}
-                  onPaginationChange={(nextPage) => setLogPage(nextPage + 1)}
-                />
+                <>
+                  {logsError ? (
+                    <LoadErrorState error={logsError} onRetry={() => void mutateLogs()} compact />
+                  ) : null}
+                  <DataTable
+                    columns={logColumns}
+                    data={logItems}
+                    pageCount={logsData?.pageCount ?? 1}
+                    pageIndex={logPage - 1}
+                    pageSize={logPageSize}
+                    onPaginationChange={(nextPage) => setLogPage(nextPage + 1)}
+                  />
+                </>
               ) : (
                 <div className="flex flex-col items-center justify-center py-16 text-center">
                   <ArrowUpDown className="size-12 text-muted-foreground mb-4" />

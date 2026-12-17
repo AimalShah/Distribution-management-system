@@ -2,11 +2,13 @@ import { useMemo } from "react";
 import useSWR from "swr";
 import { Tag, TrendingUp, ShoppingBag, DollarSign } from "lucide-react";
 import { fetcher } from "../../lib/api";
+import { exportToCsv, type CsvRow } from "../../lib/csv";
 import { LoadErrorState } from "../list/LoadErrorState";
 import { formatMoney } from "../../lib/format";
 import {
   KpiCardGrid,
   ReportBreakdownList,
+  ReportExportBar,
   ReportSectionCard,
   ReportTabsSkeleton,
 } from "./ReportPrimitives";
@@ -113,6 +115,28 @@ export function BrandReportTab({ queryString }: BrandReportTabProps) {
     );
   }
 
+  const hasExportableData = salesBrands.length > 0 || purchaseBrands.length > 0;
+
+  const handleExportCsv = () => {
+    const rows: CsvRow[] = Array.from(allBrandIds).map((brandId) => {
+      const sb = salesBrands.find((b) => b.brandId === brandId);
+      const pb = purchaseBrands.find((b) => b.brandId === brandId);
+      const salesRevenue = sb?.totalAmount ?? 0;
+      const procurementSpend = pb?.totalCost ?? 0;
+
+      return {
+        Brand: sb?.brandName ?? pb?.brandName ?? "",
+        UnitsSold: sb?.quantity ?? 0,
+        SalesRevenue: salesRevenue,
+        UnitsPurchased: pb?.quantity ?? 0,
+        ProcurementSpend: procurementSpend,
+        NetBalance: salesRevenue - procurementSpend,
+      };
+    });
+
+    exportToCsv("brand-report.csv", rows);
+  };
+
   return (
     <div className="space-y-6">
       {error ? (
@@ -125,6 +149,7 @@ export function BrandReportTab({ queryString }: BrandReportTabProps) {
           compact
         />
       ) : null}
+      <ReportExportBar onExport={handleExportCsv} disabled={!hasExportableData} />
       {/* Brand KPIs */}
       <KpiCardGrid cards={cards} />
 

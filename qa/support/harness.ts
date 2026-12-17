@@ -70,6 +70,7 @@ export const ok = async (
   res: Promise<Response>
 ): Promise<{ status: number; body: any }> => {
   const r = await res;
+
   if (r.status >= 400) {
     throw new ApiError(r.status, r.body, r.request?.method ?? "?", r.request?.url ?? "?");
   }
@@ -225,9 +226,11 @@ export async function seedTenant(taxRate = 10): Promise<Tenant> {
 
   const makeCatalog = async (t: Caller, suffix: string): Promise<Omit<Tenant, "other" | "organizationId" | "userId">> => {
     const c = api.raw(t);
+
     const category = (
       await ok(c("post", "/categories", { name: `QA Category ${unique(suffix)}`, shortCode: null, description: null }))
     ).body;
+
     const brand = (
       await ok(
         c("post", "/brands", { name: `QA Brand ${unique(suffix)}`, categoryId: category.id, shortCode: null, description: null })
@@ -538,6 +541,7 @@ export const ledgerRows = async (t: Caller, productId: string) => {
   const page = (await ok(
     api.raw(t)("get", `/inventory/logs?pageSize=100&productId=${productId}`)
   )).body;
+
   const rows = page?.data ?? page;
 
   if (!Array.isArray(rows)) throw new Error("inventory log list is not an array");

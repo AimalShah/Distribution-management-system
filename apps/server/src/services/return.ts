@@ -137,6 +137,7 @@ const documentItemMoney = (
 ): DerivedMoney => {
   const docQty = lines.reduce((sum, line) => sum + line.quantity, 0);
   const goodsPaise = lines.reduce((sum, line) => sum + BigInt(line.quantity) * toPaise(line.unitPrice), 0n);
+
   // An invoice's per-line tax is the stored split; a receipt's is the rate
   // applied to the line's net as `services/purchase.ts` priced it.
   const lineTaxPaise = lines.reduce((sum, line) => {
@@ -146,17 +147,22 @@ const documentItemMoney = (
 
     return sum + storedTax + (rateTax > 0n ? rateTax : 0n);
   }, 0n);
+
   const lineDiscountPaise = lines.reduce((sum, line) => sum + toPaise(line.discount ?? 0), 0n);
+
   const lineSubtotalPaise = lines.reduce(
     (sum, line) => sum + toPaise(line.totalPrice ?? fromPaise(BigInt(line.quantity) * toPaise(line.unitPrice))),
     0n
   );
+
   // The header discount is spread over the document by line value; a receipt's
   // line discount is the line's own and comes back with it.
   const subtotalPaise = toPaise(documentSubtotal);
+
   const discountSharePaise = subtotalPaise > 0n
     ? (toPaise(headerDiscount) * lineSubtotalPaise + subtotalPaise / 2n) / subtotalPaise
     : 0n;
+
   const returnedRatio = docQty > 0 ? BigInt(returnedQty) : 0n;
   const divisor = BigInt(docQty || 1);
   const prorate = (value: bigint) => (value * returnedRatio + divisor / 2n) / divisor;
@@ -374,6 +380,7 @@ export async function createReturn(
        * the client's own (or zero) figures instead.
        */
       const docMoney = new Map<string, (returnedQty: number) => DerivedMoney>();
+
       const moneyFor = (item: ReturnItemInput): DerivedMoney =>
         docMoney.get(item.productId)?.(item.quantity) ?? writeOffItemMoney(item);
 
@@ -512,6 +519,7 @@ export async function createReturn(
         // The invoice supplies every money figure a SALE return line stores.
         // Resolved per product now, per returned quantity in the create below.
         const linesByProduct = new Map<string, DocLine[]>();
+
         for (const line of sale.items) {
           // `taxPercent` is deliberately NOT taken from an invoice line: its
           // tax is already stored in the split amounts, and feeding the rate in
@@ -530,10 +538,12 @@ export async function createReturn(
             },
           ]);
         }
+
         const invoiceSubtotal = sale.items.reduce(
           (sum, line) => sum + toMoneyNumber(line.totalPrice ?? line.quantity * toMoneyNumber(line.unitPrice ?? 0)),
           0
         );
+
         const headerDiscount = toMoneyNumber(sale.discount ?? 0);
 
         for (const [productId, lines] of linesByProduct) {
@@ -552,9 +562,10 @@ export async function createReturn(
         }
 
         const purchase = await tx.purchase.findFirst({
-          where: { id: purchaseId, organizationId },
+          where: { id: purchaseId, organizationId, deletedAt: null },
           select: {
             purchaseCode: true,
+            status: true,
             discount: true,
             purchaseItems: {
               select: {
@@ -573,6 +584,14 @@ export async function createReturn(
             "The purchase does not exist in this organization",
             "PURCHASE_NOT_IN_ORGANIZATION",
             { purchaseId }
+          );
+        }
+
+        if ((purchase.status ?? "").trim().toLowerCase() === "cancelled") {
+          throw conflict(
+            "That purchase is cancelled, so a return cannot be recorded against it",
+            "PURCHASE_CANCELLED",
+            { purchaseCode: purchase.purchaseCode, purchaseId }
           );
         }
 
@@ -595,6 +614,7 @@ export async function createReturn(
         // cost. The receipt's per-line discount and its share of the header
         // discount come back with the quantity returned.
         const linesByProduct = new Map<string, DocLine[]>();
+
         for (const line of purchase.purchaseItems) {
           linesByProduct.set(line.productId, [
             ...(linesByProduct.get(line.productId) ?? []),
@@ -610,6 +630,7 @@ export async function createReturn(
             },
           ]);
         }
+
         const purchaseGross = purchase.purchaseItems.reduce(
           (sum, line) => sum + line.quantity * toMoneyNumber(line.unitCost ?? 0),
           0
@@ -742,6 +763,7 @@ export async function createReturn(
   );
 
   invalidateTenantMetrics(organizationId, "all");
+
   return result;
 }
 
@@ -765,6 +787,7 @@ export async function updateReturn(
   });
 
   invalidateTenantMetrics(organizationId, "all");
+
   return result;
 }
 
@@ -848,6 +871,7 @@ export async function deleteReturn(id: string, organizationId: string, userId: s
   );
 
   invalidateTenantMetrics(organizationId, "all");
+
   return result;
 }
 
@@ -925,18 +949,28 @@ export async function restoreReturn(id: string, organizationId: string, userId: 
 
       if (existing.returnType === "PURCHASE" && existing.purchaseId) {
         const purchase = await tx.purchase.findFirst({
-          where: { id: existing.purchaseId, organizationId },
+          where: { id: existing.purchaseId, organizationId, deletedAt: null },
           select: {
             purchaseCode: true,
+            status: true,
             purchaseItems: { select: { productId: true, quantity: true } },
           },
         });
 
         if (!purchase) {
           throw conflict(
-            "The purchase this return reverses no longer exists, so the return " +
+            "The purchase this return reverses has been deleted, so the return " +
               "cannot be brought back",
-            "PURCHASE_NOT_FOUND",
+            "PURCHASE_DELETED",
+            { purchaseId: existing.purchaseId }
+          );
+        }
+
+        if ((purchase.status ?? "").trim().toLowerCase() === "cancelled") {
+          throw conflict(
+            "The purchase this return reverses is cancelled, so the return " +
+              "cannot be brought back",
+            "PURCHASE_CANCELLED",
             { purchaseId: existing.purchaseId }
           );
         }
@@ -993,6 +1027,7 @@ export async function restoreReturn(id: string, organizationId: string, userId: 
   );
 
   invalidateTenantMetrics(organizationId, "all");
+
   return result;
 }
 

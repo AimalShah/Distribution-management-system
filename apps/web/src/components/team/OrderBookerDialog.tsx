@@ -51,22 +51,28 @@ export function OrderBookerDialog({
       setPhone("");
       setIsActive(true);
     }
+
     setError(null);
   }, [booker, open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
     if (!code.trim()) {
       setError("Code is required");
+
       return;
     }
+
     if (!name.trim()) {
       setError("Name is required");
+
       return;
     }
 
     setBusy(true);
     setError(null);
+
     try {
       await onSubmit({
         code: code.trim(),

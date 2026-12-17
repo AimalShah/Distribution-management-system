@@ -43,13 +43,15 @@ function formatDate(isoOrDate?: string | Date | null): string {
   if (!isoOrDate) return "-";
 
   try {
-    return new Date(isoOrDate).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
+    return escapeHtml(
+      new Date(isoOrDate).toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    );
   } catch {
-    return String(isoOrDate);
+    return escapeHtml(String(isoOrDate));
   }
 }
 

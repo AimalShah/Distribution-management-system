@@ -7,9 +7,11 @@ async function main() {
   console.log("🔄 Updating stock batches with expired and expiring-soon dates...");
 
   const organization = await prisma.organization.findFirst();
+
   if (!organization) {
     throw new Error("No organization found");
   }
+
   const orgId = organization.id;
   const now = Date.now();
 
@@ -22,6 +24,7 @@ async function main() {
   ];
 
   console.log(`Setting ${expiredOffsets.length} batches as EXPIRED...`);
+
   for (let idx = 0; idx < expiredOffsets.length; idx++) {
     const batchId = `batch_stress_${idx + 1}`;
     const piId = `pi_stress_${idx + 1}`;
@@ -51,6 +54,7 @@ async function main() {
   ];
 
   console.log(`Setting ${expiringOffsets.length} batches as EXPIRING SOON (< 30 days)...`);
+
   for (let idx = 0; idx < expiringOffsets.length; idx++) {
     const batchId = `batch_stress_${idx + 31}`;
     const piId = `pi_stress_${idx + 31}`;

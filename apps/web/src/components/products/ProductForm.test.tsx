@@ -15,9 +15,11 @@ vi.mock("../../lib/api", () => ({
     if (url.startsWith("/categories")) {
       return Promise.resolve({ data: [{ id: "cat_1", name: "Beverages" }] });
     }
+
     if (url.startsWith("/brands")) {
       return Promise.resolve({ data: [{ id: "brand_1", name: "Coca Cola", categoryId: "cat_1" }] });
     }
+
     return Promise.resolve({ data: [] });
   }),
   failureMessage: (_err: unknown, fallback: string) => fallback,
@@ -35,7 +37,9 @@ beforeAll(() => {
   };
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => {};
+
   Element.prototype.releasePointerCapture = () => {};
+
   Element.prototype.scrollIntoView = () => {};
 });
 

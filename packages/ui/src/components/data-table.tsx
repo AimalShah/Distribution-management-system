@@ -65,6 +65,7 @@ export function DataTable<TData>({
               <TableRow key={hg.id} className="hover:bg-transparent">
                 {hg.headers.map((h) => {
                   const meta = h.column.columnDef.meta as { headerClassName?: string } | undefined;
+
                   return (
                     <TableHead
                       key={h.id}
@@ -90,6 +91,7 @@ export function DataTable<TData>({
                 >
                   {row.getVisibleCells().map((cell) => {
                     const meta = cell.column.columnDef.meta as { cellClassName?: string } | undefined;
+
                     return (
                       <TableCell
                         key={cell.id}

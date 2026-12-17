@@ -42,13 +42,15 @@ function formatDate(isoOrDate?: string | Date | null): string {
   if (!isoOrDate) return "-";
 
   try {
-    return new Date(isoOrDate).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
+    return escapeHtml(
+      new Date(isoOrDate).toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    );
   } catch {
-    return String(isoOrDate);
+    return escapeHtml(String(isoOrDate));
   }
 }
 
@@ -129,7 +131,7 @@ export function renderCustomerStatementHtml(
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Statement - ${data.customer.name}</title>
+  <title>Statement - ${customerName}</title>
   <style>
     @page {
       size: A4;

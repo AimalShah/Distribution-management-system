@@ -31,9 +31,11 @@ export function BrandManager() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+
     if (!newName.trim()) return;
 
     setIsCreating(true);
+
     try {
       await api.post("/brands", {
         name: newName.trim(),
@@ -67,6 +69,7 @@ export function BrandManager() {
     if (!editName.trim()) return;
 
     setIsUpdating(true);
+
     try {
       await api.put(`/brands/${id}`, {
         name: editName.trim(),

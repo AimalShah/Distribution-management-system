@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, Skeleton, cn } from "@dms/ui";
+import { Download, type LucideIcon } from "lucide-react";
+import { Button, Card, CardContent, CardHeader, CardTitle, Skeleton, cn } from "@dms/ui";
 
 export function ReportTabsSkeleton() {
   return (
@@ -53,11 +53,17 @@ const defaultAccents: Array<keyof typeof accentStyles> = ["blue", "emerald", "am
 function resolveAccent(card: ReportKpiCard, index: number): keyof typeof accentStyles {
   if (card.accent) return card.accent;
   const cls = card.tileClassName || "";
+
   if (cls.includes("destructive") || cls.includes("red") || cls.includes("rose")) return "rose";
+
   if (cls.includes("emerald") || cls.includes("green")) return "emerald";
+
   if (cls.includes("amber") || cls.includes("yellow")) return "amber";
+
   if (cls.includes("sky") || cls.includes("blue")) return "blue";
+
   if (cls.includes("purple") || cls.includes("violet")) return "purple";
+
   return defaultAccents[index % defaultAccents.length];
 }
 
@@ -172,5 +178,33 @@ export function ReportBreakdownList({
         </div>
       )}
     </ReportSectionCard>
+  );
+}
+
+export interface ReportExportBarProps {
+  onExport: () => void;
+  disabled?: boolean;
+  label?: string;
+}
+
+export function ReportExportBar({
+  onExport,
+  disabled = false,
+  label = "Export CSV",
+}: ReportExportBarProps) {
+  return (
+    <div className="flex justify-end">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onExport}
+        disabled={disabled}
+        className="h-8 gap-1.5 text-xs"
+      >
+        <Download className="size-3.5" aria-hidden="true" />
+        {label}
+      </Button>
+    </div>
   );
 }

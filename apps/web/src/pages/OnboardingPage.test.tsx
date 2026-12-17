@@ -131,6 +131,7 @@ describe("OnboardingPage", () => {
 
   it("shows busy state and guards against double clicks when selecting an organization (flag G-5)", async () => {
     let resolvePost: (val: any) => void = () => {};
+
     apiPost.mockReturnValue(new Promise((resolve) => { resolvePost = resolve; }));
 
     apiGet.mockResolvedValue([

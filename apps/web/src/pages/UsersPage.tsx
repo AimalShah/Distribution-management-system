@@ -83,6 +83,7 @@ export default function UsersPage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [statusTarget, setStatusTarget] = useState<MemberRow | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
+
   const [commissionTarget, setCommissionTarget] = useState<{
     id: string;
     name: string;

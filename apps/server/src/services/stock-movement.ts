@@ -66,13 +66,17 @@ export interface StockMovementRequest {
    */
   refusal?: (available: number) => Error;
   /**
-   * Inbound only. Goods that arrive against a purchase receipt state the lot
+   * Inbound: goods that arrive against a purchase receipt state the lot
    * they belong to (`receipt`); goods with no batch identity of their own ask to
    * stay out of the batch records (`untracked`). Anything else — goods coming
    * back out of the warehouse — credits the batches that are short, which is the
    * default when the field is absent.
+   *
+   * Outbound: a purchase reversal may name the specific lot (`reverseReceipt`)
+   * it originally received so that lot is reversed first (guarded against going
+   * negative) before falling back to FEFO for any remainder.
    */
-  batch?: { receipt: StockReceipt } | { untracked: true };
+  batch?: { receipt: StockReceipt } | { untracked: true } | { reverseReceipt: { batchNumber: string } };
   /**
    * Inbound only. The first receipt of a product may open the stock row, seeded
    * with this reorder level; without it a missing row is a refusal, because
@@ -257,17 +261,29 @@ export async function applyStockMovement(
   }
 
   // A count is a physical figure, so the caller's number is the answer whatever
-  // the row said a moment ago. Two operators counting the same shelf at the same
-  // moment is a conflict in the warehouse rather than an invariant in the
-  // database, so the last count wins; the alternative is a lock this movement
-  // does not otherwise need.
+  // the row said a moment ago. Lock the inventory row first so `previousQty`
+  // reflects the exact committed state immediately before this update, keeping
+  // `previousQty + delta = newQty` accurate under concurrency.
+  let previousQty = row.quantityOnHand;
+
+  if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+    const locked = await tx.$queryRaw<Array<{ quantityOnHand: number }>>`
+      SELECT "quantityOnHand" FROM "inventory"
+      WHERE id = ${row.id} AND "organizationId" = ${organizationId}
+      FOR UPDATE
+    `;
+
+    if (locked[0]) {
+      previousQty = locked[0].quantityOnHand;
+    }
+  }
+
   const counted = await tx.inventory.update({
     where: scope,
     data: { quantityOnHand: quantity },
     select: { quantityOnHand: true },
   });
 
-  const previousQty = row.quantityOnHand;
   const newQty = counted.quantityOnHand;
 
   // The ledger's `quantity` is a magnitude for directional movements but a
@@ -312,6 +328,16 @@ async function applyBatchConsequence(
   const { tx, organizationId, productId, quantity, direction, batch } = request;
 
   if (direction === "out") {
+    if (batch && "reverseReceipt" in batch) {
+      return reverseSpecificBatchThenFefo(
+        tx,
+        productId,
+        organizationId,
+        batch.reverseReceipt.batchNumber,
+        quantity
+      );
+    }
+
     return deductFirstExpiredFirstOut(tx, productId, organizationId, quantity);
   }
 
@@ -366,6 +392,60 @@ async function applyBatchConsequence(
   await creditShortBatches(tx, productId, organizationId, quantity);
 
   return null;
+}
+
+/**
+ * Reverse a specific purchase receipt's batch first (guarded so
+ * `quantityRemaining` never goes negative), then fall back to FEFO for any
+ * remaining units if part of that batch was already consumed downstream.
+ */
+async function reverseSpecificBatchThenFefo(
+  tx: TransactionTx,
+  productId: string,
+  organizationId: string,
+  batchNumber: string,
+  quantity: number
+): Promise<string | null> {
+  const target = await tx.stockBatch.findFirst({
+    where: { productId, batchNumber, organizationId },
+  });
+
+  let remaining = quantity;
+  let firstBatchId: string | null = null;
+
+  if (target && target.quantityRemaining > 0) {
+    const deduct = Math.min(target.quantityRemaining, remaining);
+    const receivedDec = Math.min(target.quantityReceived, deduct);
+
+    const claimed = await tx.stockBatch.updateMany({
+      where: {
+        id: target.id,
+        quantityRemaining: { gte: deduct },
+      },
+      data: {
+        quantityRemaining: { decrement: deduct },
+        quantityReceived: { decrement: receivedDec },
+      },
+    });
+
+    if (claimed.count > 0) {
+      firstBatchId = target.id;
+      remaining -= deduct;
+    }
+  }
+
+  if (remaining > 0) {
+    const fallbackBatchId = await deductFirstExpiredFirstOut(
+      tx,
+      productId,
+      organizationId,
+      remaining
+    );
+
+    firstBatchId ??= fallbackBatchId;
+  }
+
+  return firstBatchId;
 }
 
 /**

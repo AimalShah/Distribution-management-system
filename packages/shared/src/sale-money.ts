@@ -118,9 +118,11 @@ export function calculateSaleBreakdown(params: SaleBreakdownParams): SaleBreakdo
 
   const items: SaleBreakdownItem[] = params.items.map((item) => {
     const unitPricePaise = toPaise(item.unitPrice);
+
     const lineTotalPaise = item.subtotal === undefined
       ? BigInt(item.quantity) * unitPricePaise
       : toPaise(item.subtotal);
+
     const lineTotal = fromPaise(lineTotalPaise);
     const unitPrice = fromPaise(unitPricePaise);
     subtotal += lineTotalPaise;
@@ -179,6 +181,7 @@ export function calculateSaleBreakdown(params: SaleBreakdownParams): SaleBreakdo
   const taxAmountPaise = params.taxAmount !== undefined
     ? toPaise(params.taxAmount)
     : toPaise(cgstAmount) + toPaise(sgstAmount) + toPaise(igstAmount);
+
   const taxAmount = fromPaise(taxAmountPaise);
 
   const discountPaise = toPaise(params.discount ?? 0);

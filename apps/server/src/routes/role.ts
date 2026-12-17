@@ -6,6 +6,7 @@ import {
   updateRoleSchema,
 } from "@dms/shared";
 import { asyncHandler, badRequest } from "../http";
+import { requireUserId } from "../middleware/auth-context";
 import {
   assignMemberRole,
   createRole,
@@ -35,8 +36,9 @@ roleRouter.post(
     const orgId = req.auth?.organizationId;
 
     if (!orgId) throw badRequest("Organization required", "ORGANIZATION_REQUIRED");
+    const callerUserId = requireUserId(req.auth.userId);
     const input = createRoleSchema.parse(req.body);
-    const role = await createRole(orgId, input);
+    const role = await createRole(orgId, input, callerUserId);
     res.status(201).json({ role });
   })
 );
@@ -58,8 +60,9 @@ roleRouter.put(
     const orgId = req.auth?.organizationId;
 
     if (!orgId) throw badRequest("Organization required", "ORGANIZATION_REQUIRED");
+    const callerUserId = requireUserId(req.auth.userId);
     const input = updateRoleSchema.parse(req.body);
-    const role = await updateRole(req.params.id, orgId, input);
+    const role = await updateRole(req.params.id, orgId, input, callerUserId);
     res.json({ role });
   })
 );
@@ -92,8 +95,9 @@ roleRouter.put(
     const orgId = req.auth?.organizationId;
 
     if (!orgId) throw badRequest("Organization required", "ORGANIZATION_REQUIRED");
+    const callerUserId = requireUserId(req.auth.userId);
     const input = updateRolePermissionsSchema.parse(req.body);
-    const role = await updateRolePermissions(req.params.id, orgId, input);
+    const role = await updateRolePermissions(req.params.id, orgId, input, callerUserId);
     res.json({ role });
   })
 );
@@ -108,8 +112,9 @@ roleRouter.post(
     const orgId = req.auth?.organizationId;
 
     if (!orgId) throw badRequest("Organization required", "ORGANIZATION_REQUIRED");
+    const callerUserId = requireUserId(req.auth.userId);
     const { roleId } = assignRoleSchema.parse(req.body);
-    const member = await assignMemberRole(req.params.memberId, roleId, orgId);
+    const member = await assignMemberRole(req.params.memberId, roleId, orgId, callerUserId);
     res.json({ member });
   })
 );

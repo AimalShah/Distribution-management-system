@@ -105,39 +105,58 @@ export function can(
   );
 }
 
+const VALID_RESOURCES = Object.keys(PERMISSION_STATEMENT) as [
+  PermissionResource,
+  ...PermissionResource[],
+];
+
+/**
+ * Checks whether a (resource, action) pair is an explicit, valid permission in
+ * `PERMISSION_STATEMENT`. Rejects wildcards ("*") and unknown resources/actions.
+ */
+export function isValidPermission(resource: string, action: string): boolean {
+  if (resource === "*" || action === "*") return false;
+
+  if (!Object.prototype.hasOwnProperty.call(PERMISSION_STATEMENT, resource)) {
+    return false;
+  }
+
+  const actions = PERMISSION_STATEMENT[
+    resource as PermissionResource
+  ] as readonly string[];
+
+  return actions.includes(action);
+}
+
+export const permissionItemSchema = z
+  .object({
+    resource: z.enum(VALID_RESOURCES),
+    action: z.string().min(1),
+  })
+  .superRefine((val, ctx) => {
+    if (!isValidPermission(val.resource, val.action)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["action"],
+        message: `Invalid action '${val.action}' for resource '${val.resource}'`,
+      });
+    }
+  });
+
 export const createRoleSchema = z.object({
   name: z.string().trim().min(1, "Role name is required").max(50),
   description: z.string().trim().max(255).optional(),
-  permissions: z
-    .array(
-      z.object({
-        resource: z.string().min(1),
-        action: z.string().min(1),
-      })
-    )
-    .default([]),
+  permissions: z.array(permissionItemSchema).default([]),
 });
 
 export const updateRoleSchema = z.object({
   name: z.string().trim().min(1).max(50).optional(),
   description: z.string().trim().max(255).optional(),
-  permissions: z
-    .array(
-      z.object({
-        resource: z.string().min(1),
-        action: z.string().min(1),
-      })
-    )
-    .optional(),
+  permissions: z.array(permissionItemSchema).optional(),
 });
 
 export const updateRolePermissionsSchema = z.object({
-  permissions: z.array(
-    z.object({
-      resource: z.string().min(1),
-      action: z.string().min(1),
-    })
-  ),
+  permissions: z.array(permissionItemSchema),
 });
 
 export type CreateRoleInput = z.infer<typeof createRoleSchema>;

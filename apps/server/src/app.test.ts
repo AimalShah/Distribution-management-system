@@ -68,6 +68,23 @@ describe("CORS", () => {
     expect(res.headers["access-control-allow-origin"]).toBeUndefined();
   });
 
+  it("rejects wildcard *.pages.dev origins not explicitly on the allowlist", async () => {
+    const pagesDevOrigin = "https://attacker-preview.pages.dev";
+
+    const getRes = await request(app)
+      .get("/api/health")
+      .set("Origin", pagesDevOrigin);
+
+    expect(getRes.headers["access-control-allow-origin"]).toBeUndefined();
+
+    const preflightRes = await request(app)
+      .options("/api/sales")
+      .set("Origin", pagesDevOrigin)
+      .set("Access-Control-Request-Method", "POST");
+
+    expect(preflightRes.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
   it("passes a request with no Origin straight through", async () => {
     // curl, another server and the rest of the test suite are not browsers, so
     // CORS does not apply to them and requiring an allowlisted Origin would
@@ -75,5 +92,13 @@ describe("CORS", () => {
     const res = await request(app).get("/api/health");
 
     expect(res.status).toBe(200);
+  });
+});
+
+describe("Debug harness gating", () => {
+  it("does not mount /__debug when ENABLE_DEBUG_HARNESS is not true", async () => {
+    const res = await request(app).get("/__debug/state");
+
+    expect(res.status).toBe(404);
   });
 });

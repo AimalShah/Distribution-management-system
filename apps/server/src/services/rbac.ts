@@ -2,12 +2,13 @@ import prisma from "@dms/db";
 import {
   can,
   DEFAULT_ROLES,
+  isValidPermission,
   type CreateRoleInput,
   type PermissionResource,
   type UpdateRoleInput,
   type UpdateRolePermissionsInput,
 } from "@dms/shared";
-import { badRequest, conflict, notFound } from "../http/errors";
+import { badRequest, conflict, forbidden, notFound } from "../http/errors";
 import { MEMBER_ROLES, permissionsForRole } from "../roles";
 
 export async function seedDefaultRoles(organizationId: string) {
@@ -45,6 +46,26 @@ export async function seedDefaultRoles(organizationId: string) {
  * organization gets, so the guard built on `checkPermission` denies rather than
  * falls back to a default set.
  */
+/**
+ * Pure permission resolver for an already-loaded membership row.
+ */
+export function resolveMemberPermissions(member: {
+  role: string;
+  customRole?: { permissions: { resource: string; action: string }[] } | null;
+}): { resource: string; action: string }[] {
+  // A custom role narrows everyone but an owner. The precedence is ownership
+  // first: assigning a role to an owner has to leave the access ownership
+  // already grants alone, and only `roles.ts` says what that access is.
+  if (member.customRole && member.role !== MEMBER_ROLES.owner) {
+    return member.customRole.permissions.map((p) => ({
+      resource: p.resource,
+      action: p.action,
+    }));
+  }
+
+  return [...permissionsForRole(member.role)];
+}
+
 export async function getMemberPermissions(
   userId: string,
   organizationId: string
@@ -62,17 +83,7 @@ export async function getMemberPermissions(
     return [];
   }
 
-  // A custom role narrows everyone but an owner. The precedence is ownership
-  // first: assigning a role to an owner has to leave the access ownership
-  // already grants alone, and only `roles.ts` says what that access is.
-  if (member.customRole && member.role !== MEMBER_ROLES.owner) {
-    return member.customRole.permissions.map((p) => ({
-      resource: p.resource,
-      action: p.action,
-    }));
-  }
-
-  return [...permissionsForRole(member.role)];
+  return resolveMemberPermissions(member);
 }
 
 export async function checkPermission(
@@ -124,7 +135,50 @@ export async function getRole(id: string, organizationId: string) {
   return role;
 }
 
-export async function createRole(organizationId: string, data: CreateRoleInput) {
+/**
+ * Enforces that every permission being granted is a valid explicit permission
+ * (no wildcards or unknown pairs) AND that the caller themselves holds every
+ * permission they are attempting to grant (prevents privilege escalation).
+ */
+async function assertCallerCanGrantPermissions(
+  callerUserId: string,
+  organizationId: string,
+  permissions: { resource: string; action: string }[]
+) {
+  if (permissions.length === 0) return;
+
+  for (const p of permissions) {
+    if (!isValidPermission(p.resource, p.action)) {
+      throw badRequest(
+        `Invalid permission '${p.resource}:${p.action}'`,
+        "INVALID_PERMISSION"
+      );
+    }
+  }
+
+  const callerPermissions = await getMemberPermissions(callerUserId, organizationId);
+
+  for (const p of permissions) {
+    if (!can(callerPermissions, p.resource as PermissionResource, p.action)) {
+      throw forbidden(
+        `Cannot grant permission '${p.resource}:${p.action}' that you do not hold`,
+        "PRIVILEGE_ESCALATION_DENIED"
+      );
+    }
+  }
+}
+
+export async function createRole(
+  organizationId: string,
+  data: CreateRoleInput,
+  callerUserId: string
+) {
+  await assertCallerCanGrantPermissions(
+    callerUserId,
+    organizationId,
+    data.permissions ?? []
+  );
+
   const existing = await prisma.role.findFirst({
     where: { organizationId, name: data.name },
   });
@@ -154,8 +208,21 @@ export async function createRole(organizationId: string, data: CreateRoleInput) 
   });
 }
 
-export async function updateRole(id: string, organizationId: string, data: UpdateRoleInput) {
+export async function updateRole(
+  id: string,
+  organizationId: string,
+  data: UpdateRoleInput,
+  callerUserId: string
+) {
   const role = await getRole(id, organizationId);
+
+  if (data.permissions) {
+    await assertCallerCanGrantPermissions(
+      callerUserId,
+      organizationId,
+      data.permissions
+    );
+  }
 
   if (role.isSystem && data.name && data.name !== role.name) {
     throw badRequest("Cannot rename system roles", "CANNOT_RENAME_SYSTEM_ROLE");
@@ -201,9 +268,15 @@ export async function updateRole(id: string, organizationId: string, data: Updat
 export async function updateRolePermissions(
   id: string,
   organizationId: string,
-  data: UpdateRolePermissionsInput
+  data: UpdateRolePermissionsInput,
+  callerUserId: string
 ) {
   await getRole(id, organizationId);
+  await assertCallerCanGrantPermissions(
+    callerUserId,
+    organizationId,
+    data.permissions
+  );
 
   return prisma.$transaction(async (tx) => {
     await tx.rolePermission.deleteMany({ where: { roleId: id } });
@@ -250,7 +323,8 @@ export async function deleteRole(id: string, organizationId: string) {
 export async function assignMemberRole(
   memberId: string,
   roleId: string | null,
-  organizationId: string
+  organizationId: string,
+  callerUserId: string
 ) {
   const member = await prisma.member.findFirst({
     where: { id: memberId, organizationId },
@@ -261,7 +335,12 @@ export async function assignMemberRole(
   }
 
   if (roleId) {
-    await getRole(roleId, organizationId);
+    const role = await getRole(roleId, organizationId);
+    await assertCallerCanGrantPermissions(
+      callerUserId,
+      organizationId,
+      role.permissions
+    );
   }
 
   return prisma.member.update({

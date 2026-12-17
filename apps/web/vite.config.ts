@@ -17,9 +17,11 @@ export default defineConfig({
           if (id.includes("node_modules/recharts")) {
             return "vendor-recharts";
           }
+
           if (id.includes("node_modules/lucide-react")) {
             return "vendor-lucide";
           }
+
           if (
             id.includes("node_modules/react/") ||
             id.includes("node_modules/react-dom/") ||
@@ -28,9 +30,11 @@ export default defineConfig({
           ) {
             return "vendor-react";
           }
+
           if (id.includes("node_modules/better-auth")) {
             return "vendor-auth";
           }
+
           if (id.includes("node_modules/@radix-ui")) {
             return "vendor-radix";
           }

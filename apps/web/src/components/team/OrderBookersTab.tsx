@@ -28,9 +28,11 @@ export function OrderBookersTab() {
   const [actionBusy, setActionBusy] = useState<string | null>(null);
 
   const queryParams = new URLSearchParams();
+
   if (search.trim()) {
     queryParams.set("search", search.trim());
   }
+
   if (!showInactive) {
     queryParams.set("isActive", "true");
   }
@@ -59,11 +61,13 @@ export function OrderBookersTab() {
       await api.post("/order-bookers", input);
       toast.success("Order Booker created");
     }
+
     await mutate();
   };
 
   const handleToggleStatus = async (booker: OrderBookerRecord) => {
     setActionBusy(booker.id);
+
     try {
       const nextStatus = !booker.isActive;
       await api.patch(`/order-bookers/${booker.id}`, { isActive: nextStatus });

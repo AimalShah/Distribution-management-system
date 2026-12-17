@@ -109,7 +109,7 @@ describe("GET /api/dashboard/stats", () => {
       _sum: { totalAmount: true },
     });
     expect(models.purchase.aggregate).toHaveBeenCalledWith({
-      where: { organizationId: ORG },
+      where: { organizationId: ORG, deletedAt: null },
       _sum: { totalAmount: true },
     });
     expect(models.inventory.count).toHaveBeenCalledWith({
@@ -159,7 +159,7 @@ describe("GET /api/dashboard/stats", () => {
     );
     expect(models.purchase.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { organizationId: ORG },
+        where: { organizationId: ORG, deletedAt: null },
         orderBy: { purchaseDate: "desc" },
         take: 5,
       })
@@ -224,6 +224,7 @@ describe("GET /api/dashboard/stats", () => {
           },
         };
       }
+
       return { _sum: { totalAmount: 50_000 } };
     });
 
@@ -242,9 +243,11 @@ describe("GET /api/dashboard/stats", () => {
       if (where.expiryDate?.lt) {
         return 4; // 4 already expired
       }
+
       if (where.expiryDate?.gte) {
         return 7; // 7 expiring soon
       }
+
       return 0;
     });
 
@@ -290,6 +293,7 @@ describe("GET /api/dashboard/stats", () => {
           },
         };
       }
+
       return { _sum: { totalAmount: 50_000 } };
     });
     // Unpaid invoices = 50_000 - 30_000 = 20_000

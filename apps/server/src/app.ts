@@ -7,7 +7,14 @@ import prisma from "@dms/db";
 import { toNodeHandler } from "better-auth/node";
 import { createAuth, type Auth } from "./auth";
 import { allowedOrigins, trustProxy } from "./config/env";
-import { asyncHandler, errorHandler, notFoundHandler } from "./http";
+import {
+  asyncHandler,
+  badRequest,
+  errorHandler,
+  forbidden,
+  notFoundHandler,
+  unauthorized,
+} from "./http";
 import { logger } from "./logger";
 import {
   authContext,
@@ -20,7 +27,12 @@ import {
   sessionBootstrapAuthContext,
   sessionBootstrapOpenAuthContext,
 } from "./middleware/session";
-import { authSurfaceLimiter, credentialEntryLimiter } from "./middleware/rate-limit";
+import {
+  apiLimiter,
+  authSurfaceLimiter,
+  credentialEntryLimiter,
+  pdfLimiter,
+} from "./middleware/rate-limit";
 import { apiRouter } from "./routes";
 import { organizationRouter } from "./routes/organization";
 import {
@@ -139,11 +151,7 @@ export function createApp(options: AppOptions = {}): Express {
 
         const normalized = origin.replace(/\/+$/, "");
 
-        if (
-          allowedOrigins.has(origin) ||
-          allowedOrigins.has(normalized) ||
-          /^https:\/\/[a-zA-Z0-9-]+\.pages\.dev$/.test(normalized)
-        ) {
+        if (allowedOrigins.has(origin) || allowedOrigins.has(normalized)) {
           callback(null, true);
 
           return;
@@ -241,6 +249,11 @@ export function createApp(options: AppOptions = {}): Express {
     })
   );
 
+  // Rate limit general API traffic and apply a stricter budget to PDF
+  // generation endpoints (mounted after `/api/auth` and `/api/health`).
+  app.use("/api", apiLimiter);
+  app.use(/^\/api\/.*\/pdf$/, pdfLimiter);
+
   // Mounted ahead of the strict `authContext` below, and not through `apiRouter`,
   // because POST /organizations is how a user creates their first organization
   // and therefore cannot require an active organization to get there. The other
@@ -298,28 +311,59 @@ export function createApp(options: AppOptions = {}): Express {
 
   app.use("/api/organizations", noStore);
   app.use("/api/members", noStore);
-  app.get("/api/events", strict, noStore, (req, res) => {
-    res.status(200);
-    res.set({
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-store, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    });
-    res.flushHeaders();
-    res.write(": connected\n\n");
+  app.get(
+    "/api/events",
+    strict,
+    noStore,
+    asyncHandler(async (req, res) => {
+      const userId = req.auth?.userId;
+      const organizationId = req.auth?.organizationId;
 
-    const unsubscribe = subscribeToTenantEvents(req.auth.organizationId, res);
-    const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 20_000);
+      if (!userId) {
+        throw unauthorized("Authentication required", "UNAUTHORIZED");
+      }
 
-    res.on("close", () => {
-      clearInterval(heartbeat);
-      unsubscribe();
-    });
-  });
+      if (!organizationId) {
+        throw badRequest("Organization required", "ORGANIZATION_REQUIRED");
+      }
+
+      const membership = await prisma.member.findUnique({
+        where: { organizationId_userId: { organizationId, userId } },
+        select: { id: true },
+      });
+
+      if (!membership) {
+        throw forbidden(
+          "You are not a member of this organization.",
+          "NOT_A_MEMBER"
+        );
+      }
+
+      res.status(200);
+      res.set({
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-store, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      });
+      res.flushHeaders();
+      res.write(": connected\n\n");
+
+      const unsubscribe = subscribeToTenantEvents(organizationId, res);
+      const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 20_000);
+
+      res.on("close", () => {
+        clearInterval(heartbeat);
+        unsubscribe();
+      });
+    })
+  );
   app.use("/api", strict, noStore, publishSuccessfulMutation, apiRouter);
 
-  if (process.env.NODE_ENV !== "production") {
+  if (
+    process.env.NODE_ENV !== "production" &&
+    process.env.ENABLE_DEBUG_HARNESS === "true"
+  ) {
     app.use("/__debug", debugRouter);
   }
 

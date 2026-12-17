@@ -6,36 +6,67 @@ import { Skeleton } from "@dms/ui";
 import { Toaster } from "sonner";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
+
 const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
+
 const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
+
 const AcceptInvitationPage = lazy(() => import("./pages/AcceptInvitationPage"));
+
 const ChangePasswordPage = lazy(() => import("./pages/ChangePasswordPage"));
+
 const Dashboard = lazy(() => import("./pages/Dashboard"));
+
 const ProductList = lazy(() => import("./pages/ProductList"));
+
 const ProductNew = lazy(() => import("./pages/ProductNew"));
+
 const ProductEdit = lazy(() => import("./pages/ProductEdit"));
+
 const PurchaseList = lazy(() => import("./pages/PurchaseList"));
+
 const PurchaseNew = lazy(() => import("./pages/PurchaseNew"));
+
 const PurchaseEdit = lazy(() => import("./pages/PurchaseEdit"));
+
 const SaleInvoiceList = lazy(() => import("./pages/SaleInvoiceList"));
+
 const SaleInvoiceNew = lazy(() => import("./pages/SaleInvoiceNew"));
+
 const SaleInvoiceEdit = lazy(() => import("./pages/SaleInvoiceEdit"));
+
 const InventoryPage = lazy(() => import("./pages/InventoryPage"));
+
 const ReturnList = lazy(() => import("./pages/ReturnList"));
+
 const ReturnNew = lazy(() => import("./pages/ReturnNew"));
+
 const CustomerList = lazy(() => import("./pages/CustomerList"));
+
 const CustomerLedgerPage = lazy(() => import("./pages/CustomerLedgerPage"));
+
 const CreditPage = lazy(() => import("./pages/CreditPage"));
+
 const PaymentsPage = lazy(() => import("./pages/PaymentsPage"));
+
 const SupplierList = lazy(() => import("./pages/SupplierList"));
+
+const SupplierLedgerPage = lazy(() => import("./pages/SupplierLedgerPage"));
+
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
+
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+
 const UsersPage = lazy(() => import("./pages/UsersPage"));
-const BillingPage = lazy(() => import("./pages/BillingPage"));
+
 const PermissionPage = lazy(() => import("./pages/PermissionPage"));
+
 const CompanySettingsPage = lazy(() => import("./pages/CompanySettingsPage"));
+
 const BatchesPage = lazy(() => import("./pages/BatchesPage"));
+
 const OnboardingPage = lazy(() => import("./pages/OnboardingPage"));
+
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 
 function PageFallback() {
@@ -185,6 +216,10 @@ export function App() {
             path="/suppliers"
             element={<Suspense fallback={<PageFallback />}><SupplierList /></Suspense>}
           />
+          <Route
+            path="/suppliers/:id/ledger"
+            element={<Suspense fallback={<PageFallback />}><SupplierLedgerPage /></Suspense>}
+          />
 
           {/* Purchase routes */}
           <Route
@@ -247,14 +282,8 @@ export function App() {
             path="/settings/users"
             element={<Suspense fallback={<PageFallback />}><UsersPage /></Suspense>}
           />
-          <Route
-            path="/billing"
-            element={<Suspense fallback={<PageFallback />}><BillingPage /></Suspense>}
-          />
-          <Route
-            path="/settings/billing"
-            element={<Suspense fallback={<PageFallback />}><BillingPage /></Suspense>}
-          />
+          <Route path="/billing" element={<Navigate to="/sales" replace />} />
+          <Route path="/settings/billing" element={<Navigate to="/sales" replace />} />
           <Route
             path="/permissions"
             element={<Suspense fallback={<PageFallback />}><PermissionPage /></Suspense>}

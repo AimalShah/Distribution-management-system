@@ -19,7 +19,9 @@ vi.mock("../lib/api", () => ({
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => {};
+
   Element.prototype.releasePointerCapture = () => {};
+
   Element.prototype.scrollIntoView = () => {};
 });
 
@@ -68,12 +70,15 @@ beforeEach(() => {
     if (url.startsWith("/categories")) {
       return Promise.resolve({ data: [] });
     }
+
     if (url.startsWith("/brands")) {
       return Promise.resolve({ data: mockBrands });
     }
+
     if (url.startsWith("/products")) {
       return Promise.resolve({ data: mockProducts, total: 2 });
     }
+
     return Promise.resolve({});
   });
 });
@@ -84,12 +89,16 @@ describe("ProductList Brand Filter (issue #45)", () => {
     apiGet.mockImplementation((url: string) => {
       if (url.startsWith("/products")) {
         productAttempts += 1;
+
         return productAttempts === 1
           ? Promise.reject(new Error("Catalog is temporarily unavailable"))
           : Promise.resolve({ data: mockProducts, total: 2 });
       }
+
       if (url.startsWith("/categories")) return Promise.resolve({ data: [] });
+
       if (url.startsWith("/brands")) return Promise.resolve({ data: mockBrands });
+
       return Promise.resolve({});
     });
 
@@ -142,6 +151,7 @@ describe("ProductList Brand Filter (issue #45)", () => {
 
   it("optimistically removes product from view during delete (flag G-1)", async () => {
     let resolveDelete: (val: any) => void = () => {};
+
     apiDelete.mockReturnValue(new Promise((resolve) => { resolveDelete = resolve; }));
 
     const user = userEvent.setup();

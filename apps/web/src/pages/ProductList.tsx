@@ -123,11 +123,13 @@ export default function ProductList() {
         async () => {
           await api.delete(`/products/${target.id}`);
           invalidateDomains("products");
+
           return data;
         },
         {
           optimisticData: (current: any) => {
             if (!current?.data) return current;
+
             return {
               ...current,
               data: current.data.filter((p: ProductItem) => p.id !== target.id),

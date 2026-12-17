@@ -95,5 +95,6 @@ export async function updateCompanySettings(
   });
 
   serverCache.delete(`settings:${organizationId}`);
+
   return updated;
 }

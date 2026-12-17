@@ -133,10 +133,12 @@ export function ReturnForm() {
 
     if (watchedReturnType === "SALE" && selectedSale?.items) {
       const items = selectedSale.items as Array<any>;
+
       const invoiceSubtotal = items.reduce(
         (sum: number, it: any) => sum + (it.totalPrice ?? it.quantity * it.unitPrice),
         0
       );
+
       const headerDiscount = selectedSale.discount ?? 0;
 
       return items.map((it: any) => {
@@ -159,10 +161,12 @@ export function ReturnForm() {
 
     if (watchedReturnType === "PURCHASE" && selectedPurchase?.purchaseItems) {
       const items = selectedPurchase.purchaseItems as Array<any>;
+
       const gross = items.reduce(
         (sum: number, it: any) => sum + it.quantity * (it.unitCost ?? 0),
         0
       );
+
       const headerDiscount = selectedPurchase.discount ?? 0;
 
       return items.map((it: any) => {
@@ -217,6 +221,7 @@ export function ReturnForm() {
 
     // First check if product was on the selected document
     const docItem = documentItems.find((d: any) => d.productId === productId);
+
     if (docItem) {
       form.setValue(`items.${index}.unitPrice`, docItem.unitPrice);
       form.setValue(`items.${index}.quantity`, docItem.quantity);
@@ -224,10 +229,12 @@ export function ReturnForm() {
       // priced without them would estimate a credit the ledger never grants.
       form.setValue(`items.${index}.taxAmount`, docItem.lineTax);
       form.setValue(`items.${index}.discount`, docItem.lineDiscount);
+
       return;
     }
 
     const prod = products.find((p) => p.id === productId);
+
     if (prod) {
       const price = watchedReturnType === "PURCHASE" ? prod.unitCost : prod.unitPrice;
       form.setValue(`items.${index}.unitPrice`, price);

@@ -64,15 +64,18 @@ async function readReturnItemsTable(page) {
     .evaluateAll((rows) =>
       rows.map((tr) => {
         const table = tr.closest("table");
+
         const ths = Array.from(table.querySelectorAll("thead th")).map((th) =>
           (th.textContent ?? "").trim()
         );
 
         const cellValue = (td) => {
           const numberInput = td.querySelector("input[type='number']");
+
           if (numberInput) return numberInput.value;
 
           const textInput = td.querySelector("input[type='text']");
+
           if (textInput) return textInput.value;
 
           return (td.textContent ?? "").trim();
@@ -296,6 +299,7 @@ const scenarios = {
     await step(page, "optimisticDeletes: API truth — customer is deleted", async () => {
       const list = await api("GET", `/customers?search=${encodeURIComponent(customerCode)}`);
       const items = list?.data ?? [];
+
       if (items.some((c) => c.customerCode === customerCode)) {
         throw new Error(`customer ${customerCode} still exists in the API response`);
       }
@@ -690,6 +694,7 @@ function apiWith(token) {
 /* -------------------------------- runner ------------------------------- */
 
 const only = process.argv[2];
+
 const selected = Object.entries(scenarios).filter(([name]) => only === undefined || name === only);
 
 if (selected.length === 0) {

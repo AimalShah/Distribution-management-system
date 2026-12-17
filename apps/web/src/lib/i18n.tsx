@@ -130,8 +130,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>(() => {
     try {
       const stored = localStorage.getItem(I18N_STORAGE_KEY);
+
       if (stored === "ur" || stored === "en") return stored;
     } catch {}
+
     return "en";
   });
 
@@ -156,6 +158,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const t = useCallback(
     (key: string, fallback?: string): string => {
       const currentDict = translations[language] || translations.en;
+
       return currentDict[key] ?? fallback ?? translations.en[key] ?? key;
     },
     [language]
@@ -178,6 +181,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
 export function useI18n(): I18nContextValue {
   const context = useContext(I18nContext);
+
   if (!context) {
     return {
       language: "en",
@@ -187,5 +191,6 @@ export function useI18n(): I18nContextValue {
       t: (key: string, fallback?: string) => translations.en[key] ?? fallback ?? key,
     };
   }
+
   return context;
 }

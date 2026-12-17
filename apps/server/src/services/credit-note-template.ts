@@ -60,13 +60,15 @@ function formatDate(isoOrDate?: string | Date | null): string {
   if (!isoOrDate) return "-";
 
   try {
-    return new Date(isoOrDate).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
+    return escapeHtml(
+      new Date(isoOrDate).toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    );
   } catch {
-    return String(isoOrDate);
+    return escapeHtml(String(isoOrDate));
   }
 }
 
@@ -144,7 +146,7 @@ export function renderCreditNoteHtml(
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>${title} ${returnRecord.returnCode}</title>
+  <title>${title} ${escapeHtml(returnRecord.returnCode)}</title>
   <style>
     @page {
       size: A4 portrait;

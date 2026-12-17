@@ -1,7 +1,7 @@
 import prisma from "@dms/db";
 import type { Prisma } from "@dms/db";
 import type { CustomerInput, CustomerLedgerQuery, CustomerUpdateInput } from "@dms/shared";
-import { toMoneyNumber } from "@dms/shared";
+import { fromPaise, toMoneyNumber, toPaise } from "@dms/shared";
 import { conflict, notFound } from "../http";
 import {
   beforeWindow,
@@ -228,6 +228,7 @@ export async function getCustomerLedger({
   const windowBound = statementWindow(from, to);
 
   type DecimalAmount = number | { toString(): string };
+
   type SaleLine = { saleCode: string; saleDate: Date; totalAmount: DecimalAmount; dueDate: Date | null };
 
   type CreditLine = {
@@ -295,89 +296,106 @@ export async function getCustomerLedger({
   // A return's credit is what the customer paid for the goods coming back —
   // line value as invoiced, not a re-derived figure, so a statement's credit
   // always matches the credit note they were given.
-  const returnCredit = (
+  const returnCreditPaise = (
     lines: { quantity: number; unitPrice: DecimalAmount; taxAmount: DecimalAmount; discount: DecimalAmount }[]
   ) =>
-    lines.reduce((sum, line) => sum + line.quantity * toMoneyNumber(line.unitPrice) + toMoneyNumber(line.taxAmount) - toMoneyNumber(line.discount), 0);
+    lines.reduce(
+      (sum, line) =>
+        sum +
+        BigInt(line.quantity) * toPaise(line.unitPrice) +
+        toPaise(line.taxAmount) -
+        toPaise(line.discount),
+      0n
+    );
 
-  const sumDebits = (rows: SaleLine[]) => rows.reduce((s, r) => s + toMoneyNumber(r.totalAmount), 0);
-  const sumCredits = (rows: CreditLine[]) => rows.reduce((s, r) => s + returnCredit(r.items), 0);
-  const sumPayments = (rows: PaymentLine[]) => rows.reduce((s, r) => s + toMoneyNumber(r.amount), 0);
+  const sumDebitsPaise = (rows: SaleLine[]) =>
+    rows.reduce((s, r) => s + toPaise(r.totalAmount), 0n);
 
-  const openingBalance =
-    sumDebits(openingSales) - sumCredits(openingCredits) - sumPayments(openingPayments);
+  const sumCreditsPaise = (rows: CreditLine[]) =>
+    rows.reduce((s, r) => s + returnCreditPaise(r.items), 0n);
+
+  const sumPaymentsPaise = (rows: PaymentLine[]) =>
+    rows.reduce((s, r) => s + toPaise(r.amount), 0n);
+
+  const openingBalancePaise =
+    sumDebitsPaise(openingSales) - sumCreditsPaise(openingCredits) - sumPaymentsPaise(openingPayments);
 
   // Within one instant an invoice precedes the credit against it, which
   // precedes the payment that settles it — the order the counter saw.
   const typeRank = { invoice: 0, credit: 1, payment: 2 } as const;
 
-  const drafts: Omit<LedgerEntry, "balance">[] = [
-    ...windowSales.map((s) => ({
-      date: s.saleDate.toISOString(),
-      type: "invoice" as const,
-      reference: s.saleCode,
-      description: `Invoice ${s.saleCode}`,
-      debit: toMoneyNumber(s.totalAmount),
-      credit: 0,
-      dueDate: s.dueDate ? s.dueDate.toISOString() : null,
-    })),
-    ...windowCredits.map((r) => ({
-      date: r.returnDate.toISOString(),
-      type: "credit" as const,
-      reference: r.returnCode,
-      description: `Return credit ${r.returnCode}`,
-      debit: 0,
-      credit: returnCredit(r.items),
-    })),
-    ...windowPayments.map((p) => ({
-      date: p.paidAt.toISOString(),
-      type: "payment" as const,
-      reference: p.paymentCode,
-      description: `Payment (${p.method})`,
-      debit: 0,
-      credit: toMoneyNumber(p.amount),
-    })),
+  const drafts: (Omit<LedgerEntry, "balance"> & { debitPaise: bigint; creditPaise: bigint })[] = [
+    ...windowSales.map((s) => {
+      const debitPaise = toPaise(s.totalAmount);
+
+      return {
+        date: s.saleDate.toISOString(),
+        type: "invoice" as const,
+        reference: s.saleCode,
+        description: `Invoice ${s.saleCode}`,
+        debit: fromPaise(debitPaise),
+        credit: 0,
+        debitPaise,
+        creditPaise: 0n,
+        dueDate: s.dueDate ? s.dueDate.toISOString() : null,
+      };
+    }),
+    ...windowCredits.map((r) => {
+      const creditPaise = returnCreditPaise(r.items);
+
+      return {
+        date: r.returnDate.toISOString(),
+        type: "credit" as const,
+        reference: r.returnCode,
+        description: `Return credit ${r.returnCode}`,
+        debit: 0,
+        credit: fromPaise(creditPaise),
+        debitPaise: 0n,
+        creditPaise,
+      };
+    }),
+    ...windowPayments.map((p) => {
+      const creditPaise = toPaise(p.amount);
+
+      return {
+        date: p.paidAt.toISOString(),
+        type: "payment" as const,
+        reference: p.paymentCode,
+        description: `Payment (${p.method})`,
+        debit: 0,
+        credit: fromPaise(creditPaise),
+        debitPaise: 0n,
+        creditPaise,
+      };
+    }),
   ].sort((a, b) => a.date.localeCompare(b.date) || typeRank[a.type] - typeRank[b.type]);
 
-  // Store credit is applied against the balance due (ADR 0006; the term
-  // definition in CONTEXT.md): a return credit can reduce what the customer owes
-  // but never turn the customer into somebody the store owes money to on this
-  // ledger. What a credit could not absorb — a return against an invoice that
-  // cash already settled — is not a negative trade balance: it is unspent store
-  // credit, which the store-credit pool in `services/payment.ts` tracks
-  // independently from the very same return rows. Flooring the running balance
-  // creates and destroys nothing and keeps the statement's running column and
-  // its closing balance telling one story.
-  const applyAgainstBalanceDue = (balance: number) => Math.max(0, balance);
+  // Running balance carries forward without flooring to 0: a negative balance
+  // represents customer credit (advance payments or return credits) that
+  // offsets subsequent invoices.
+  let runningPaise = openingBalancePaise;
 
-  let running = applyAgainstBalanceDue(openingBalance);
+  const entries: LedgerEntry[] = drafts.map(({ debitPaise, creditPaise, ...draft }) => {
+    runningPaise = runningPaise + debitPaise - creditPaise;
 
-  const entries: LedgerEntry[] = drafts.map((draft) => {
-    running = applyAgainstBalanceDue(running + draft.debit - draft.credit);
-
-    return { ...draft, balance: running };
+    return { ...draft, balance: fromPaise(runningPaise) };
   });
 
-  // The window's own sums, as the totals row reports them; these stay raw so a
-  // credit that overflowed the balance is still visible in `credits` — it is
-  // only the balances that never go negative.
-  const invoices = sumDebits(windowSales);
-  const credits = sumCredits(windowCredits);
-  const payments = sumPayments(windowPayments);
+  const invoices = fromPaise(sumDebitsPaise(windowSales));
+  const credits = fromPaise(sumCreditsPaise(windowCredits));
+  const payments = fromPaise(sumPaymentsPaise(windowPayments));
 
   return {
     customer,
     from: from ? from.toISOString() : null,
     to: to ? to.toISOString() : null,
-    openingBalance: applyAgainstBalanceDue(openingBalance),
+    openingBalance: fromPaise(openingBalancePaise),
     entries,
     totals: {
       invoices,
       credits,
       payments,
-      // The closing balance is what the running column ends on, floored the
-      // same way — not a separate formula, so the two can never disagree.
-      closingBalance: running,
+      closingBalance: fromPaise(runningPaise),
     },
   };
 }

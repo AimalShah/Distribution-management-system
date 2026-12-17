@@ -35,6 +35,7 @@ async function main() {
   }
 
   console.log(`👤 Found ${aimalUsers.length} user account(s) for Aimal Shah:`);
+
   for (const u of aimalUsers) {
     console.log(`   - ${u.name} (${u.email}, ID: ${u.id})`);
 
@@ -74,6 +75,7 @@ async function main() {
   ];
 
   const bookers = [];
+
   for (const ob of orderBookerData) {
     let booker = await prisma.orderBooker.findFirst({
       where: { organizationId: org.id, code: ob.code },
@@ -93,6 +95,7 @@ async function main() {
     } else {
       console.log(`📋 Order Booker already exists: ${booker.name} (${booker.code})`);
     }
+
     bookers.push(booker);
   }
 
@@ -106,6 +109,7 @@ async function main() {
   ];
 
   const customers = [];
+
   for (const c of customerData) {
     let customer = await prisma.customer.findFirst({
       where: { organizationId: org.id, customerCode: c.code },
@@ -125,6 +129,7 @@ async function main() {
     } else {
       console.log(`🛒 Customer already exists: ${customer.name} (${customer.customerCode})`);
     }
+
     customers.push(customer);
   }
 
@@ -246,6 +251,7 @@ async function main() {
     const orderBooker = cfg.bookerIndex !== null ? bookers[cfg.bookerIndex] : null;
 
     let saleTotal = 0;
+
     const saleItemsData = cfg.lines.map((ln) => {
       const prod = products[ln.prodIdx % products.length];
       const lineTotal = ln.packs * ln.unitPrice;
@@ -268,27 +274,59 @@ async function main() {
     });
 
     if (existingSale) {
+      await prisma.payment.deleteMany({ where: { saleId: existingSale.id } });
       await prisma.saleItem.deleteMany({ where: { saleId: existingSale.id } });
       await prisma.sale.delete({ where: { id: existingSale.id } });
     }
 
-    // Create the completed sale
+    // Create the completed sale with matching payment so amountPaid reconciles
     const sale = await prisma.sale.create({
       data: {
         organizationId: org.id,
         saleCode: cfg.saleCode,
         customerId: customer.id,
         salesmanId: primarySalesman.id,
+        createdById: primarySalesman.id,
         orderBookerId: orderBooker ? orderBooker.id : null,
         pricingTier: cfg.tier,
         status: "Completed",
         invoiceType: "regular",
         saleDate,
+        taxAmount: 0,
+        discount: 0,
         totalAmount: saleTotal,
         amountPaid: saleTotal,
         items: {
           create: saleItemsData,
         },
+      },
+    });
+
+    await prisma.payment.upsert({
+      where: {
+        organizationId_paymentCode: {
+          organizationId: org.id,
+          paymentCode: `PAY-${cfg.saleCode}`,
+        },
+      },
+      update: {
+        customerId: customer.id,
+        saleId: sale.id,
+        amount: saleTotal,
+        method: "Cash",
+        paidAt: saleDate,
+        userId: primarySalesman.id,
+        deletedAt: null,
+      },
+      create: {
+        organizationId: org.id,
+        paymentCode: `PAY-${cfg.saleCode}`,
+        customerId: customer.id,
+        saleId: sale.id,
+        amount: saleTotal,
+        method: "Cash",
+        paidAt: saleDate,
+        userId: primarySalesman.id,
       },
     });
 
@@ -339,6 +377,7 @@ async function main() {
       const orderBooker = cfg.bookerIndex !== null ? bookers[cfg.bookerIndex] : null;
 
       let saleTotal = 0;
+
       const saleItemsData = cfg.lines.map((ln) => {
         const prod = products[ln.prodIdx % products.length];
         const lineTotal = ln.packs * ln.unitPrice;
@@ -355,27 +394,60 @@ async function main() {
       const existingSale = await prisma.sale.findFirst({
         where: { organizationId: org.id, saleCode: cfg.saleCode },
       });
+
       if (existingSale) {
+        await prisma.payment.deleteMany({ where: { saleId: existingSale.id } });
         await prisma.saleItem.deleteMany({ where: { saleId: existingSale.id } });
         await prisma.sale.delete({ where: { id: existingSale.id } });
       }
 
-      await prisma.sale.create({
+      const secondarySale = await prisma.sale.create({
         data: {
           organizationId: org.id,
           saleCode: cfg.saleCode,
           customerId: customer.id,
           salesmanId: secondarySalesman.id,
+          createdById: secondarySalesman.id,
           orderBookerId: orderBooker ? orderBooker.id : null,
           pricingTier: cfg.tier,
           status: "Completed",
           invoiceType: "regular",
           saleDate,
+          taxAmount: 0,
+          discount: 0,
           totalAmount: saleTotal,
           amountPaid: saleTotal,
           items: {
             create: saleItemsData,
           },
+        },
+      });
+
+      await prisma.payment.upsert({
+        where: {
+          organizationId_paymentCode: {
+            organizationId: org.id,
+            paymentCode: `PAY-${cfg.saleCode}`,
+          },
+        },
+        update: {
+          customerId: customer.id,
+          saleId: secondarySale.id,
+          amount: saleTotal,
+          method: "Cash",
+          paidAt: saleDate,
+          userId: secondarySalesman.id,
+          deletedAt: null,
+        },
+        create: {
+          organizationId: org.id,
+          paymentCode: `PAY-${cfg.saleCode}`,
+          customerId: customer.id,
+          saleId: secondarySale.id,
+          amount: saleTotal,
+          method: "Cash",
+          paidAt: saleDate,
+          userId: secondarySalesman.id,
         },
       });
       console.log(`   ✅ Created Secondary Invoice ${cfg.saleCode} for ${secondarySalesman.email}`);

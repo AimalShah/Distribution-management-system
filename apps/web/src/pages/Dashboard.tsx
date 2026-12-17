@@ -186,10 +186,12 @@ export default function Dashboard() {
     () => salesReport.data?.totalSales ?? statsData?.totalSalesAmount ?? 0,
     [salesReport.data?.totalSales, statsData?.totalSalesAmount]
   );
+
   const purchaseTotal = useMemo(
     () => purchaseReport.data?.totalPurchaseAmount ?? statsData?.totalPurchasesAmount ?? 0,
     [purchaseReport.data?.totalPurchaseAmount, statsData?.totalPurchasesAmount]
   );
+
   const outstandingBalances = statsData?.outstanding ?? 0;
   const urgentStockCount = lowRows.length;
 
@@ -197,6 +199,7 @@ export default function Dashboard() {
     () => salesReport.data?.dailyTotals ?? [],
     [salesReport.data?.dailyTotals]
   );
+
   const topInventory = useMemo(
     () => statsData?.topInventory ?? [],
     [statsData?.topInventory]

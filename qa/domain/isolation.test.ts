@@ -55,6 +55,7 @@ afterAll(async () => {
 /* Small helpers                                                               */
 
 const rawA = (m: string, p: string, b?: unknown) => api.raw(t)(m as any, p, b);
+
 const rawB = (m: string, p: string, b?: unknown) =>
   api.raw({ organizationId: t.other.organizationId, userId: t.other.userId })(m as any, p, b);
 
@@ -71,6 +72,7 @@ const expectOk = async (resP: Promise<any>) => {
 const newProductFor = async (caller: Caller, name: string) => {
   const cat = caller.organizationId === t.organizationId ? t.categoryId : t.other.categoryId;
   const br = caller.organizationId === t.organizationId ? t.brandId : t.other.brandId;
+
   const res = await expectOk(
     api.raw(caller)("post", "/products", {
       productCode: unique("SKU"),
@@ -117,6 +119,7 @@ describe("tenant isolation — read boundary (Tenant A cannot see Tenant B)", ()
     const bCaller: Caller = { organizationId: t.other.organizationId, userId: t.other.userId };
     const pB = await newProductFor(bCaller, "sale-b-read");
     await seedStock(bCaller, pB as any, 20);
+
     const saleB = await createSale(bCaller, {
       customerId: t.other.customer.id,
       items: [{ productId: pB.id, quantity: 2 }],
@@ -129,6 +132,7 @@ describe("tenant isolation — read boundary (Tenant A cannot see Tenant B)", ()
   it("GET /purchases/:id returns 404 for Tenant B's purchase", async () => {
     const bCaller: Caller = { organizationId: t.other.organizationId, userId: t.other.userId };
     const pB = await newProductFor(bCaller, "po-b-read");
+
     const poB = await createPurchase(bCaller, t.other.supplier.id, [
       { productId: pB.id, quantity: 10, unitCost: 15 },
     ]);
@@ -143,6 +147,7 @@ describe("tenant isolation — mutation boundary (Tenant A cannot mutate Tenant 
     const bCaller: Caller = { organizationId: t.other.organizationId, userId: t.other.userId };
     const pB = await newProductFor(bCaller, "sale-b-mut");
     await seedStock(bCaller, pB as any, 20);
+
     const saleB = await createSale(bCaller, {
       customerId: t.other.customer.id,
       items: [{ productId: pB.id, quantity: 2 }],
@@ -158,6 +163,7 @@ describe("tenant isolation — mutation boundary (Tenant A cannot mutate Tenant 
   it("Tenant A cannot delete Tenant B's purchase", async () => {
     const bCaller: Caller = { organizationId: t.other.organizationId, userId: t.other.userId };
     const pB = await newProductFor(bCaller, "po-b-del");
+
     const poB = await createPurchase(bCaller, t.other.supplier.id, [
       { productId: pB.id, quantity: 5, unitCost: 10 },
     ]);
@@ -175,6 +181,7 @@ describe("tenant isolation — mutation boundary (Tenant A cannot mutate Tenant 
       400,
       "CUSTOMER_NOT_IN_ORGANIZATION"
     );
+
     expect(res).toBeDefined();
   });
 
@@ -186,12 +193,14 @@ describe("tenant isolation — mutation boundary (Tenant A cannot mutate Tenant 
       400,
       "PRODUCT_NOT_IN_ORGANIZATION"
     );
+
     expect(res).toBeDefined();
   });
 
   it("Tenant A updateSale recompute refuses foreign product with PRODUCT_NOT_IN_ORGANIZATION (F-12)", async () => {
     const pA = await newProductFor(t, "sale-a-f12");
     await seedStock(t, pA as any, 20);
+
     const sale = await createSale(t, {
       customerId: t.customer.id,
       items: [{ productId: pA.id, quantity: 2 }],

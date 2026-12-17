@@ -92,6 +92,7 @@ export async function updateOrderBooker(
     const existing = await prisma.orderBooker.findFirst({
       where: { organizationId, code: data.code },
     });
+
     if (existing && existing.id !== id) {
       throw conflict(
         "Order booker with this code already exists",

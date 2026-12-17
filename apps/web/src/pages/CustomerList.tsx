@@ -96,11 +96,13 @@ export default function CustomerList() {
         async () => {
           await api.delete(`/customers/${target.id}`);
           invalidateDomains("customers");
+
           return data;
         },
         {
           optimisticData: (current: any) => {
             if (!current?.data) return current;
+
             return {
               ...current,
               data: current.data.filter((c: CustomerRow) => c.id !== target.id),

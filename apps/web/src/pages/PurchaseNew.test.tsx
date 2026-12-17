@@ -35,7 +35,9 @@ beforeAll(() => {
   };
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => {};
+
   Element.prototype.releasePointerCapture = () => {};
+
   Element.prototype.scrollIntoView = () => {};
 });
 
@@ -52,7 +54,9 @@ describe("PurchaseNew page", () => {
     vi.clearAllMocks();
     apiGet.mockImplementation((url: string) => {
       if (url.startsWith("/suppliers")) return Promise.resolve({ data: mockSuppliers });
+
       if (url.startsWith("/products")) return Promise.resolve({ data: mockProducts });
+
       return Promise.resolve({});
     });
   });

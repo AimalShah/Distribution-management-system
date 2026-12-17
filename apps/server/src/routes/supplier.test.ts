@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { ORGANIZATION_HEADER } from "../middleware/auth-context";
 
-const { supplierModel, purchaseModel } = vi.hoisted(() => ({
+const { supplierModel, purchaseModel, returnModel, supplierPaymentModel } = vi.hoisted(() => ({
   supplierModel: {
     findMany: vi.fn(),
     count: vi.fn(),
@@ -14,12 +14,45 @@ const { supplierModel, purchaseModel } = vi.hoisted(() => ({
   },
   purchaseModel: {
     count: vi.fn(),
+    findMany: vi.fn(),
+  },
+  returnModel: {
+    findMany: vi.fn(),
+  },
+  supplierPaymentModel: {
+    count: vi.fn(),
+    findMany: vi.fn(),
   },
 }));
 
 vi.mock("@dms/db", () => ({
-  default: { $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]), member: { findFirst: async () => ({ role: "owner" }) }, supplier: supplierModel, purchase: purchaseModel },
-  prisma: { member: { findFirst: async () => ({ role: "owner" }) }, supplier: supplierModel, purchase: purchaseModel },
+  default: {
+    $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]),
+    member: { findFirst: async () => ({ role: "owner" }) },
+    supplier: supplierModel,
+    purchase: purchaseModel,
+    return: returnModel,
+    supplierPayment: supplierPaymentModel,
+  },
+  prisma: {
+    member: { findFirst: async () => ({ role: "owner" }) },
+    supplier: supplierModel,
+    purchase: purchaseModel,
+    return: returnModel,
+    supplierPayment: supplierPaymentModel,
+  },
+}));
+
+vi.mock("../services/supplier-statement-pdf", () => ({
+  generateSupplierStatementPdf: vi.fn(async () => Buffer.from("%PDF-1.4 mock supplier statement")),
+}));
+
+vi.mock("../services/settings", () => ({
+  getCompanySettings: vi.fn(async () => ({
+    displayName: "Mock <Company> & Co",
+    address: "123 Market St",
+    gstin: "27AAAAA0000A1Z5",
+  })),
 }));
 
 const app = createApp();
@@ -71,6 +104,10 @@ beforeEach(() => {
   supplierModel.update.mockResolvedValue(supplierFixture());
   supplierModel.delete.mockResolvedValue(supplierFixture());
   purchaseModel.count.mockResolvedValue(0);
+  purchaseModel.findMany.mockResolvedValue([]);
+  returnModel.findMany.mockResolvedValue([]);
+  supplierPaymentModel.count.mockResolvedValue(0);
+  supplierPaymentModel.findMany.mockResolvedValue([]);
 });
 
 describe("organization context", () => {
@@ -616,5 +653,135 @@ describe("DELETE /api/suppliers/:id", () => {
 
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("NOT_FOUND");
+  });
+
+  it("refuses to delete a supplier with payments on record", async () => {
+    supplierPaymentModel.count.mockResolvedValue(2);
+
+    const res = await request(app)
+      .delete("/api/suppliers/sup_1")
+      .set(ORGANIZATION_HEADER, ORG);
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("SUPPLIER_HAS_PAYMENTS");
+    expect(res.body.details).toEqual({ paymentCount: 2 });
+    expect(supplierModel.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/suppliers/:id/ledger & statement", () => {
+  it("computes chronological running balance without 0-floor so advances carry forward", async () => {
+    supplierPaymentModel.findMany.mockResolvedValue([
+      {
+        id: "sp_1",
+        paymentCode: "SPMT-00001",
+        paymentDate: new Date("2026-01-01T00:00:00.000Z"),
+        amount: "500.00",
+        paymentMethod: "Bank Transfer",
+      },
+    ]);
+    purchaseModel.findMany.mockResolvedValue([
+      {
+        purchaseCode: "PO-00001",
+        purchaseDate: new Date("2026-01-05T00:00:00.000Z"),
+        totalAmount: "300.50",
+      },
+    ]);
+    returnModel.findMany.mockResolvedValue([
+      {
+        returnCode: "RET-00001",
+        returnDate: new Date("2026-01-06T00:00:00.000Z"),
+        items: [{ quantity: 2, unitPrice: "25.00", taxAmount: "0.00", discount: "0.00" }],
+      },
+    ]);
+
+    const res = await request(app)
+      .get("/api/suppliers/sup_1/ledger")
+      .set(ORGANIZATION_HEADER, ORG);
+
+    expect(res.status).toBe(200);
+    expect(res.body.openingBalance).toBe(0);
+    expect(res.body.entries).toHaveLength(3);
+    // Advance payment of 500 -> balance = -500 (not floored to 0)
+    expect(res.body.entries[0]).toMatchObject({
+      type: "payment",
+      reference: "SPMT-00001",
+      debit: 0,
+      credit: 500,
+      balance: -500,
+      paymentId: "sp_1",
+    });
+    // Purchase of 300.50 -> balance = -199.50
+    expect(res.body.entries[1]).toMatchObject({
+      type: "purchase",
+      reference: "PO-00001",
+      debit: 300.5,
+      credit: 0,
+      balance: -199.5,
+    });
+    // Purchase return of 50 -> balance = -249.50
+    expect(res.body.entries[2]).toMatchObject({
+      type: "credit",
+      reference: "RET-00001",
+      debit: 0,
+      credit: 50,
+      balance: -249.5,
+    });
+    expect(res.body.totals).toEqual({
+      purchases: 300.5,
+      credits: 50,
+      payments: 500,
+      closingBalance: -249.5,
+    });
+  });
+
+  it("404s when supplier does not exist for ledger", async () => {
+    supplierModel.findFirst.mockResolvedValue(null);
+
+    const res = await request(app)
+      .get("/api/suppliers/sup_missing/ledger")
+      .set(ORGANIZATION_HEADER, ORG);
+
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe("SUPPLIER_NOT_FOUND");
+  });
+
+  it("escapes HTML in supplier statement HTML to prevent XSS", async () => {
+    supplierModel.findFirst.mockResolvedValue(
+      supplierFixture({
+        companyName: '<script>alert("xss")</script>',
+        contactPerson: '<img src=x onerror=alert(1)>',
+        address: '<b>Bad</b> Street',
+        supplierCode: 'SUP-<1>',
+      })
+    );
+    purchaseModel.findMany.mockResolvedValue([
+      {
+        purchaseCode: 'PO-<script>1</script>',
+        purchaseDate: new Date("2026-01-05T00:00:00.000Z"),
+        totalAmount: "100.00",
+      },
+    ]);
+
+    const res = await request(app)
+      .get("/api/suppliers/sup_1/statement/html")
+      .set(ORGANIZATION_HEADER, ORG);
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/text\/html/);
+    expect(res.text).not.toContain('<script>alert("xss")</script>');
+    expect(res.text).not.toContain("<img src=x onerror=alert(1)>");
+    expect(res.text).not.toContain("PO-<script>1</script>");
+    expect(res.text).toContain("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;");
+    expect(res.text).toContain("Mock &lt;Company&gt; &amp; Co");
+  });
+
+  it("serves supplier statement PDF", async () => {
+    const res = await request(app)
+      .get("/api/suppliers/sup_1/statement/pdf")
+      .set(ORGANIZATION_HEADER, ORG);
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/application\/pdf/);
   });
 });

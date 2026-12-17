@@ -45,8 +45,11 @@ export function SalesmanCommissionModal({
   const queryString = useMemo(() => {
     if (!salesman?.id) return null;
     const params = new URLSearchParams({ salesmanId: salesman.id });
+
     if (startDate) params.set("startDate", startDate);
+
     if (endDate) params.set("endDate", endDate);
+
     return params.toString();
   }, [salesman?.id, startDate, endDate]);
 

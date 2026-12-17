@@ -453,6 +453,7 @@ export function InviteMemberDialog({
   const submit = async () => {
     if (!email.trim() || !email.includes("@")) {
       setError("Please enter a valid email address");
+
       return;
     }
 

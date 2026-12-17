@@ -181,11 +181,13 @@ describe("POST /api/organizations/:id/staff", () => {
     });
 
     expect(hashPassword).toHaveBeenCalledWith("temporary-pass-1");
+
     // The plaintext never reaches any model call.
     const writes = JSON.stringify([
       userModel.create.mock.calls,
       accountModel.create.mock.calls,
     ]);
+
     expect(writes).not.toContain("temporary-pass-1");
   });
 

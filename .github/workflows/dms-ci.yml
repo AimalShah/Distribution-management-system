@@ -16,3 +16,80 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dms_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dms_test?schema=public
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/dms_test?schema=public
+      BETTER_AUTH_SECRET: ci-e2e-secret-value-at-least-32-chars-long
+      BETTER_AUTH_URL: http://localhost:4000
+      TRUSTED_ORIGINS: http://localhost:5173
+      DMS_ALLOWED_ORIGINS: http://localhost:5173
+      REQUIRE_EMAIL_VERIFICATION: "false"
+      QA_HEADLESS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run migrations and seed owner
+        run: |
+          pnpm db:migrate:deploy
+          pnpm db:seed:owner
+      - name: Run Playwright E2E suite
+        run: |
+          pnpm --filter @dms/server dev > /tmp/dms-server.log 2>&1 &
+          SERVER_PID=$!
+          pnpm --filter @dms/web dev > /tmp/dms-web.log 2>&1 &
+          WEB_PID=$!
+          trap "kill $SERVER_PID $WEB_PID 2>/dev/null || true" EXIT
+
+          echo "Waiting for API on :4000..."
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:4000/api/health > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://localhost:4000/api/health > /dev/null
+
+          echo "Waiting for Web on :5173..."
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:5173 > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://localhost:5173 > /dev/null
+
+          pnpm qa
+      - name: Upload QA failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-artifacts
+          path: |
+            scripts/qa/artifacts/
+            /tmp/dms-server.log
+            /tmp/dms-web.log
+          if-no-files-found: ignore

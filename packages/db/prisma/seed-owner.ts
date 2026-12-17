@@ -7,7 +7,9 @@ import { describeOwnerPassword, resolveOwnerPassword } from "./owner-password";
 import { assertLocalDatabase } from "./db-target";
 
 export const DEFAULT_ORGANIZATION_ID = "XvLM6ho7gz20skKWktQkeDgYD4uGC9jE";
+
 export const DEFAULT_OWNER_ID = "JEXqru5KeZxSMUhEQ1I6P5hJgMepXMum";
+
 export const DEFAULT_OWNER_EMAIL = "owner@test.com";
 
 const bootstrap = {

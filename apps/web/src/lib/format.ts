@@ -21,7 +21,9 @@ export function formatDate(value: string | Date): string {
 export function formatDateTime(value: string | Date): string {
   try {
     const d = new Date(value);
+
     if (isNaN(d.getTime())) return String(value);
+
     return d.toLocaleString("en-US", {
       month: "short",
       day: "numeric",

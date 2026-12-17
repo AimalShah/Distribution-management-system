@@ -22,6 +22,9 @@ export const orderBookerListQuerySchema = paginationQuerySchema.extend({
 });
 
 export type OrderBookerInput = z.output<typeof OrderBookerSchema>;
+
 export type OrderBookerUpdateInput = z.output<typeof OrderBookerUpdateSchema>;
+
 export type OrderBookerListQuery = z.output<typeof orderBookerListQuerySchema>;
+
 export type OrderBookerFormData = OrderBookerInput;

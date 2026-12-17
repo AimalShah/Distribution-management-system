@@ -10,8 +10,10 @@ const DEV_ORIGINS = [
   "http://127.0.0.1:5173",
   "http://localhost:5174",
   "http://127.0.0.1:5174",
-  "http://localhost:5175",
-  "http://127.0.0.1:5175",
+  "http://localhost:5181",
+  "http://127.0.0.1:5181",
+  "http://localhost:5182",
+  "http://127.0.0.1:5182",
   "http://localhost:3000",
   "http://127.0.0.1:3000",
 ];
@@ -20,7 +22,6 @@ const PRODUCTION_DEFAULT_ORIGINS = [
   "https://distribution-management-system.aimalshah62.workers.dev",
   "https://am-enterprise.org",
   "https://www.am-enterprise.org",
-  "https://*.pages.dev",
   ...(process.env.RENDER_EXTERNAL_URL ? [process.env.RENDER_EXTERNAL_URL] : []),
 ];
 
@@ -28,10 +29,11 @@ const parseOrigins = (raw: string | undefined) =>
   (raw ?? "")
     .split(",")
     .map((origin) => origin.trim().replace(/\/+$/, ""))
-    .filter(Boolean);
+    .filter((origin) => Boolean(origin) && !origin.includes("*"));
 
 const configuredOrigins = [
   ...parseOrigins(process.env.DMS_ALLOWED_ORIGINS),
+  ...parseOrigins(process.env.CORS_ORIGINS),
   ...parseOrigins(process.env.TRUSTED_ORIGINS),
 ];
 
@@ -68,6 +70,7 @@ export const trustProxy: boolean | number = (() => {
   const raw = process.env.DMS_TRUST_PROXY?.trim();
 
   if (!raw || raw.toLowerCase() === "false") return false;
+
   if (raw.toLowerCase() === "true") return 1;
 
   const parsed = Number(raw);

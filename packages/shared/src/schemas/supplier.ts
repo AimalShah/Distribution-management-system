@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { nullableEmail, nullableText } from "../inputs";
+import { nullableEmail, nullableText, optionalDate } from "../inputs";
 import { paginationQuerySchema } from "../pagination";
 
 /**
@@ -58,10 +58,17 @@ export const supplierListQuerySchema = paginationQuerySchema.extend({
     .optional(),
 });
 
+export const supplierLedgerQuerySchema = z.object({
+  from: optionalDate,
+  to: optionalDate,
+});
+
 export type SupplierInput = z.output<typeof SupplierSchema>;
 
 export type SupplierUpdateInput = z.output<typeof SupplierUpdateSchema>;
 
 export type SupplierListQuery = z.output<typeof supplierListQuerySchema>;
+
+export type SupplierLedgerQuery = z.output<typeof supplierLedgerQuerySchema>;
 
 export type SupplierFormData = SupplierInput;

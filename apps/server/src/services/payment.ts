@@ -98,6 +98,17 @@ export async function createPayment(
     const paymentCode = await nextDocumentCode(tx, organizationId, "payment");
 
     if (data.method === "Store Credit") {
+      // Lock the customer row for the duration of this transaction so two
+      // concurrent Store Credit payments cannot read the same balance and
+      // double-spend it.
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        await tx.$queryRaw`
+          SELECT id FROM "customer"
+          WHERE id = ${data.customerId} AND "organizationId" = ${organizationId}
+          FOR UPDATE
+        `;
+      }
+
       const returnRows = await tx.return.findMany({
         where: {
           organizationId,
@@ -238,6 +249,7 @@ export async function createPayment(
   });
 
   invalidateTenantMetrics(organizationId, "sales");
+
   return result;
 }
 
@@ -300,5 +312,6 @@ export async function deletePayment(id: string, organizationId: string) {
   });
 
   invalidateTenantMetrics(organizationId, "sales");
+
   return result;
 }

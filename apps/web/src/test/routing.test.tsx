@@ -139,3 +139,23 @@ describe("tenant onboarding route and guard", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("billing stub routes", () => {
+  it("redirects /billing to sales invoices with no Coming Soon stub", async () => {
+    renderAt("/billing");
+
+    expect(
+      await screen.findByRole("heading", { name: /sales & invoices/i }, { timeout: 5000 })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
+  });
+
+  it("redirects /settings/billing to sales invoices", async () => {
+    renderAt("/settings/billing");
+
+    expect(
+      await screen.findByRole("heading", { name: /sales & invoices/i }, { timeout: 5000 })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
+  });
+});

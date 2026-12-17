@@ -408,3 +408,15 @@ export function exportCustomerLedgerCSV(
   const name = customerName.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
   downloadCSV(filename || `ledger-${name}.csv`, recordsToCSV(rows, columns));
 }
+
+export type CsvRow = Record<string, string | number | boolean | null | undefined>;
+
+/**
+ * Serializes tabular rows with PapaParse and triggers a client-side CSV download.
+ */
+export function exportToCsv(filename: string, rows: CsvRow[]): string {
+  const csv = Papa.unparse(rows);
+  downloadCSV(filename, csv);
+
+  return csv;
+}

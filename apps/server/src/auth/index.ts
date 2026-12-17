@@ -48,7 +48,11 @@ async function firstOrganizationId(userId: string): Promise<string | undefined> 
  */
 export function createAuth(options: AuthOptions = {}) {
   const send = options.sendEmail ?? sendViaResend;
-  const trustedOrigins = parseList(process.env.TRUSTED_ORIGINS);
+
+  const trustedOrigins = parseList(process.env.TRUSTED_ORIGINS).filter(
+    (origin) => !origin.includes("*")
+  );
+
   const baseURL =
     process.env.BETTER_AUTH_URL ||
     process.env.RENDER_EXTERNAL_URL ||
@@ -142,6 +146,7 @@ export function createAuth(options: AuthOptions = {}) {
             process.env.BETTER_AUTH_URL ||
             process.env.RENDER_EXTERNAL_URL ||
             "https://am-enterprise.org";
+
           const inviteUrl = `${baseUrl}/accept-invitation/${data.id}`;
           await send({
             to: data.email,

@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "tsx src/index.ts",
+    "build": "node -e 'require(\"esbuild\").build({entryPoints:[\"src/index.ts\"],bundle:true,platform:\"node\",target:\"node20\",format:\"esm\",sourcemap:true,outfile:\"dist/index.mjs\",banner:{js:\"import { createRequire } from \\\"node:module\\\"; const require = createRequire(import.meta.url);\"},plugins:[{name:\"dms-externals\",setup(b){b.onResolve({filter:/^\\.\\.\\/prisma\\/generated\\/client$/},()=>({path:\"../../../packages/db/prisma/generated/client.js\",external:true}));b.onResolve({filter:/^[^./]/},a=>a.path.startsWith(\"@dms/\")?null:{path:a.path,external:true});}}]}).catch(e=>{console.error(e);process.exit(1);})'",
+    "start": "node dist/index.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:checkpoint2a": "vitest run src/routes/product.test.ts",
@@ -28,6 +28,7 @@
   "dependencies": {
     "@dms/db": "workspace:*",
     "@dms/shared": "workspace:*",
+    "@sentry/node": "^11.27.0",
     "better-auth": "^1.7.7",
     "cors": "^2.8.5",
     "express": "^4.21.0",
@@ -47,6 +48,7 @@
     "@types/node": "^20",
     "@types/papaparse": "^5.5.2",
     "@types/supertest": "^7.2.1",
+    "esbuild": "^0.28.2",
     "supertest": "^7.3.0",
     "typescript": "^5",
     "vitest": "^5.0.2"

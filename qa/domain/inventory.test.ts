@@ -262,9 +262,11 @@ describe("inventory — bulk CSV import (F-13)", () => {
 
     // CRITICAL (F-13): An InventoryLog row MUST record the adjustment from 10 to 30
     const logs = await ledgerRows(t, p.id);
+
     const updateLog = logs.find(
       (l) => l.reason === "Bulk inventory import" && l.previousQty === 10 && l.newQty === 30
     );
+
     expect(updateLog).toBeDefined();
     expect(updateLog.movementType).toBe("ADJUSTMENT");
   });

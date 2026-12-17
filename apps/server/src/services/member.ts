@@ -8,6 +8,8 @@ import { conflict, forbidden, notFound } from "../http";
 import { isElevated, isOwner, MEMBER_ROLES } from "../roles";
 import { checkPermission } from "./rbac";
 
+export type UserPermissionAction = "view" | "create" | "update" | "delete";
+
 /**
  * The transaction-scoped client `prisma.$transaction` hands to its callback.
  * `Prisma.TransactionClient` is the bare client's version of this and is not
@@ -134,7 +136,11 @@ export async function requireOwnerForRoleChange(
  * creates staff accounts and deactivates members, and both writes are behind
  * the same elevated guard the member routes answer behind.
  */
-export async function requireElevatedMember(userId: string, organizationId: string) {
+export async function requireElevatedMember(
+  userId: string,
+  organizationId: string,
+  requiredAction: UserPermissionAction = "update"
+) {
   const membership = await findMembership(userId, organizationId);
 
   if (!membership) {
@@ -146,17 +152,17 @@ export async function requireElevatedMember(userId: string, organizationId: stri
     );
   }
 
+  // Owners always have full access; built-in elevated roles without a custom
+  // role retain full member-management access.
   if (isElevated(membership.role)) {
-    return membership;
+    if (membership.role === MEMBER_ROLES.owner || !membership.roleId) {
+      return membership;
+    }
   }
 
-  // P2-11: Custom roles with user-management permissions can manage members.
+  // Custom roles must explicitly hold the specific `users:<requiredAction>` permission.
   if (membership.roleId) {
-    const hasUserPerm =
-      (await checkPermission(userId, organizationId, "users", "create")) ||
-      (await checkPermission(userId, organizationId, "users", "update"));
-
-    if (hasUserPerm) {
+    if (await checkPermission(userId, organizationId, "users", requiredAction)) {
       return membership;
     }
   }
@@ -178,7 +184,7 @@ export async function listMembers(
   organizationId: string,
   callerUserId: string
 ) {
-  await requireMember(callerUserId, organizationId);
+  await requireElevatedMember(callerUserId, organizationId, "view");
 
   return prisma.member.findMany({
     where: { organizationId },
@@ -232,7 +238,7 @@ export async function listAvailableUsers(
   organizationId: string,
   callerUserId: string
 ) {
-  await requireMember(callerUserId, organizationId);
+  await requireElevatedMember(callerUserId, organizationId, "view");
 
   const members = await prisma.member.findMany({
     where: { organizationId },
@@ -262,7 +268,8 @@ export async function addMember(
 ) {
   const callerMembership = await requireElevatedMember(
     callerUserId,
-    organizationId
+    organizationId,
+    "create"
   );
 
   await requireOwnerForRoleChange(callerMembership, MEMBER_ROLES.member, data.role);
@@ -330,7 +337,8 @@ export async function removeMember(
 
   const callerMembership = await requireElevatedMember(
     callerUserId,
-    membership.organizationId
+    membership.organizationId,
+    "delete"
   );
 
   // A removal revokes exactly the role the row already holds, so that role is both
@@ -401,7 +409,8 @@ export async function updateMemberRole(
 
   const callerMembership = await requireElevatedMember(
     callerUserId,
-    membership.organizationId
+    membership.organizationId,
+    "update"
   );
 
   await requireOwnerForRoleChange(

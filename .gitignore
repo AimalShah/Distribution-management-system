@@ -25,6 +25,7 @@ tmp/
 .DS_Store
 *.pem
 *.zip
+codebase.zip
 
 # debug
 npm-debug.log*
@@ -46,3 +47,5 @@ yarn-error.log*
 # prisma generated client
 /packages/db/prisma/generated/
 scripts/qa/artifacts/
+docs/videos/*.webm
+docs/videos/.tmp/

@@ -143,6 +143,7 @@ async function main() {
     console.log(`   Password     : ${describeOwnerPassword(ownerPassword)}`);
     console.log(`   Role         : ${owner.role}`);
     console.log("🎉 Seeding completed successfully!");
+
     return;
   }
 
@@ -354,9 +355,11 @@ async function main() {
   // 10. Create Products with Inventory
   console.log("🥤 Seeding official beverage products catalog...");
   await seedBeverageProducts(organization.id);
+
   const beverageProducts = await prisma.product.findMany({
     where: { organizationId: organization.id },
   });
+
   const products = [...beverageProducts];
 
   for (let i = 0; i < 200; i++) {
@@ -498,43 +501,50 @@ async function main() {
         organizationId: organization.id,
         supplierId: supplier.id,
         totalAmount: 0,
-        taxAmount: faker.number.float({ min: 0, max: 500, fractionDigits: 2 }),
-        discount: faker.helpers.maybe(() =>
-          faker.number.float({ min: 0, max: 1000, fractionDigits: 2 })
-        ),
+        taxAmount: 0,
+        discount: 0,
         status: faker.helpers.weightedArrayElement([
           { weight: 8, value: "Completed" },
           { weight: 1, value: "Pending" },
           { weight: 1, value: "Cancelled" },
         ]),
         purchaseDate: faker.date.recent({ days: 60 }),
+        createdById: user.id,
         createdAt: faker.date.recent({ days: 60 }),
         updatedAt: new Date(),
       },
     });
 
-    let totalAmount = 0;
+    const round2 = (v: number) => Math.round(v * 100) / 100;
+    let sumLineTotals = 0;
+    let sumTaxAmount = 0;
     const itemCount = faker.number.int({ min: 1, max: 8 });
 
     for (let j = 0; j < itemCount; j++) {
       const product = faker.helpers.arrayElement(products);
       const quantity = faker.number.int({ min: 5, max: 100 });
 
-      const unitCost =
-        product.unitCost *
-        faker.number.float({ min: 0.9, max: 1.1, fractionDigits: 2 });
-
-      const discount =
-        faker.helpers.maybe(() =>
-          faker.number.float({ min: 0, max: unitCost * quantity * 0.1 })
-        ) || 0;
-
-      const taxPercent = faker.helpers.maybe(() =>
-        faker.number.float({ min: 0, max: 20 })
+      const unitCost = round2(
+        Number(product.unitCost) *
+          faker.number.float({ min: 0.9, max: 1.1, fractionDigits: 2 })
       );
 
-      const totalCost = quantity * unitCost - discount;
-      totalAmount += totalCost;
+      const discount = round2(
+        faker.helpers.maybe(() =>
+          faker.number.float({ min: 0, max: unitCost * quantity * 0.1, fractionDigits: 2 })
+        ) || 0
+      );
+
+      const taxPercent =
+        faker.helpers.maybe(() =>
+          faker.number.float({ min: 0, max: 20, fractionDigits: 2 })
+        ) ?? 0;
+
+      const taxable = round2(quantity * unitCost - discount);
+      const lineTax = round2((taxable * taxPercent) / 100);
+      const totalCost = round2(taxable + lineTax);
+      sumLineTotals = round2(sumLineTotals + totalCost);
+      sumTaxAmount = round2(sumTaxAmount + lineTax);
 
       await prisma.purchaseItem.create({
         data: {
@@ -554,8 +564,8 @@ async function main() {
         },
       });
 
-      // Update inventory if purchase is completed
-      if (purchase.status === "Completed") {
+      // Update inventory if purchase is not cancelled
+      if (purchase.status !== "Cancelled") {
         const inventory = await prisma.inventory.update({
           where: { productId: product.id },
           data: { quantityOnHand: { increment: quantity } },
@@ -580,10 +590,18 @@ async function main() {
       }
     }
 
-    // Update purchase total
+    const headerDiscount = round2(
+      faker.helpers.maybe(() =>
+        faker.number.float({ min: 0, max: Math.min(1000, sumLineTotals * 0.1), fractionDigits: 2 })
+      ) || 0
+    );
+
+    const totalAmount = round2(Math.max(0, sumLineTotals - headerDiscount));
+
+    // Update purchase totals consistently with line items
     await prisma.purchase.update({
       where: { id: purchase.id },
-      data: { totalAmount },
+      data: { totalAmount, taxAmount: sumTaxAmount, discount: headerDiscount },
     });
   }
 
@@ -600,42 +618,48 @@ async function main() {
         customerId: customer.id,
         organizationId: organization.id,
         totalAmount: 0,
-        taxAmount: faker.number.float({ min: 0, max: 200, fractionDigits: 2 }),
-        discount: faker.helpers.maybe(() =>
-          faker.number.float({ min: 0, max: 500, fractionDigits: 2 })
-        ),
+        taxAmount: 0,
+        discount: 0,
         status: faker.helpers.weightedArrayElement([
           { weight: 9, value: "Completed" },
           { weight: 1, value: "Pending" },
         ]),
         saleDate: faker.date.recent({ days: 45 }),
+        createdById: user.id,
         createdAt: faker.date.recent({ days: 45 }),
         updatedAt: new Date(),
       },
     });
 
-    let totalAmount = 0;
+    const round2Sale = (v: number) => Math.round(v * 100) / 100;
+    let saleSubtotal = 0;
+    let saleTaxAmount = 0;
     const itemCount = faker.number.int({ min: 1, max: 6 });
 
     for (let j = 0; j < itemCount; j++) {
       const product = faker.helpers.arrayElement(products);
       const quantity = faker.number.int({ min: 1, max: 20 });
 
-      const unitPrice =
-        product.unitPrice *
-        faker.number.float({ min: 0.9, max: 1.2, fractionDigits: 2 });
-
-      const discount =
-        faker.helpers.maybe(() =>
-          faker.number.float({ min: 0, max: unitPrice * quantity * 0.15 })
-        ) || 0;
-
-      const taxPercent = faker.helpers.maybe(() =>
-        faker.number.float({ min: 0, max: 25 })
+      const unitPrice = round2Sale(
+        Number(product.unitPrice) *
+          faker.number.float({ min: 0.9, max: 1.2, fractionDigits: 2 })
       );
 
-      const totalPrice = quantity * unitPrice - discount;
-      totalAmount += totalPrice;
+      const discount = round2Sale(
+        faker.helpers.maybe(() =>
+          faker.number.float({ min: 0, max: unitPrice * quantity * 0.15, fractionDigits: 2 })
+        ) || 0
+      );
+
+      const taxPercent =
+        faker.helpers.maybe(() =>
+          faker.number.float({ min: 0, max: 25, fractionDigits: 2 })
+        ) ?? 0;
+
+      const totalPrice = round2Sale(quantity * unitPrice - discount);
+      const lineTax = round2Sale((totalPrice * taxPercent) / 100);
+      saleSubtotal = round2Sale(saleSubtotal + totalPrice);
+      saleTaxAmount = round2Sale(saleTaxAmount + lineTax);
 
       await prisma.saleItem.create({
         data: {
@@ -649,8 +673,8 @@ async function main() {
         },
       });
 
-      // Update inventory if sale is completed
-      if (sale.status === "Completed") {
+      // Update inventory for active sales
+      if (sale.status !== "Cancelled") {
         const currentInventory = await prisma.inventory.findUnique({
           where: { productId: product.id },
         });
@@ -681,10 +705,18 @@ async function main() {
       }
     }
 
-    // Update sale total
+    const saleHeaderDiscount = round2Sale(
+      faker.helpers.maybe(() =>
+        faker.number.float({ min: 0, max: Math.min(500, saleSubtotal * 0.1), fractionDigits: 2 })
+      ) || 0
+    );
+
+    const totalAmount = round2Sale(Math.max(0, saleSubtotal + saleTaxAmount - saleHeaderDiscount));
+
+    // Update sale totals consistently with line items
     await prisma.sale.update({
       where: { id: sale.id },
-      data: { totalAmount },
+      data: { totalAmount, taxAmount: saleTaxAmount, discount: saleHeaderDiscount },
     });
   }
 
@@ -767,21 +799,31 @@ async function main() {
           });
           movementType = "RETURN";
           reason = "Customer return - added back to stock";
-        } else if (returnType === "PURCHASE") {
-          inventoryUpdate = await prisma.inventory.update({
-            where: { productId: product.id },
-            data: { quantityOnHand: { decrement: quantity } },
-          });
-          movementType = "OUT";
-          reason = "Purchase return - removed from stock";
         } else {
+          const deductQty = Math.min(quantity, inventory.quantityOnHand);
+
+          if (deductQty <= 0) {
+            continue;
+          }
+
           inventoryUpdate = await prisma.inventory.update({
             where: { productId: product.id },
-            data: { quantityOnHand: { decrement: quantity } },
+            data: { quantityOnHand: { decrement: deductQty } },
           });
-          movementType = returnType === "EXPIRED" ? "EXPIRED" : "DAMAGED";
-          reason = `${returnType.toLowerCase()} product removed from stock`;
+
+          if (returnType === "PURCHASE") {
+            movementType = "OUT";
+            reason = "Purchase return - removed from stock";
+          } else {
+            movementType = returnType === "EXPIRED" ? "EXPIRED" : "DAMAGED";
+            reason = `${returnType.toLowerCase()} product removed from stock`;
+          }
         }
+
+        const loggedQty =
+          returnType === "SALE"
+            ? quantity
+            : Math.min(quantity, inventory.quantityOnHand);
 
         // Create inventory log
         await prisma.inventoryLog.create({
@@ -790,11 +832,11 @@ async function main() {
             productId: product.id,
             userId: user.id,
             movementType,
-            quantity,
+            quantity: loggedQty,
             previousQty:
               returnType === "SALE"
-                ? inventoryUpdate.quantityOnHand - quantity
-                : inventoryUpdate.quantityOnHand + quantity,
+                ? inventoryUpdate.quantityOnHand - loggedQty
+                : inventoryUpdate.quantityOnHand + loggedQty,
             newQty: inventoryUpdate.quantityOnHand,
             reason,
             reference: returnRecord.returnCode,
@@ -815,7 +857,6 @@ async function main() {
 
     const adjustmentType = faker.helpers.arrayElement([
       "ADJUSTMENT",
-      "TRANSFER",
       "DAMAGED",
       "EXPIRED",
     ]);
@@ -859,7 +900,6 @@ async function main() {
           newQty: updatedInventory.quantityOnHand,
           reason: faker.helpers.arrayElement([
             "Stock count adjustment",
-            "Warehouse transfer",
             "Product damaged",
             "Product expired",
             "System correction",

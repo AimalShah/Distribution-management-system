@@ -42,6 +42,7 @@ export function CompanySwitcher() {
   const switchOrganization = async (targetOrgId: string) => {
     if (switchingOrgId) return;
     setSwitchingOrgId(targetOrgId);
+
     try {
       await api.post("/organizations/set-active", { organizationId: targetOrgId });
       toast.success("Switched company");

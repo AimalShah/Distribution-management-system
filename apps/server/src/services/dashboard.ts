@@ -1,20 +1,21 @@
 import prisma from "@dms/db";
-import { toMoneyNumber } from "@dms/shared";
+import { fromPaise, toMoneyNumber, toPaise } from "@dms/shared";
 import { serverCache } from "../utils/cache";
 
-async function getReturnCredits(organizationId: string): Promise<number> {
+async function getReturnCreditsPaise(organizationId: string): Promise<bigint> {
   // SAFETY: Testing mock environments might not define $queryRaw on prisma client.
   const hasRawQuery = "$queryRaw" in (prisma as Record<string, unknown>) && typeof (prisma as { $queryRaw?: unknown }).$queryRaw === "function";
+
   if (hasRawQuery && process.env.NODE_ENV !== "test") {
     try {
-      const res = await prisma.$queryRaw<Array<{ total: number | null }>>`
-        SELECT COALESCE(SUM(ri.quantity * ri."unitPrice" + ri."taxAmount" - ri.discount), 0)::float as total
+      const res = await prisma.$queryRaw<Array<{ total: string | number | null }>>`
+        SELECT COALESCE(SUM(ri.quantity * ri."unitPrice" + ri."taxAmount" - ri.discount), 0)::text as total
         FROM "return_items" ri
         JOIN "returns" r ON ri."returnId" = r.id
         WHERE r."organizationId" = ${organizationId} AND r."deletedAt" IS NULL AND r."returnType" = 'SALE'
       `;
 
-      return Number(res[0]?.total ?? 0);
+      return toPaise(res[0]?.total ?? 0);
     } catch {
       // Fallback to findMany if raw query fails
     }
@@ -39,10 +40,10 @@ async function getReturnCredits(organizationId: string): Promise<number> {
       sum +
       ret.items.reduce(
         (lineSum, item) =>
-          lineSum + item.quantity * toMoneyNumber(item.unitPrice) + toMoneyNumber(item.taxAmount) - toMoneyNumber(item.discount),
-        0
+          lineSum + BigInt(item.quantity) * toPaise(item.unitPrice) + toPaise(item.taxAmount) - toPaise(item.discount),
+        0n
       ),
-    0
+    0n
   );
 }
 
@@ -95,7 +96,7 @@ export async function getDashboardStats(organizationId: string): Promise<unknown
         _sum: { totalAmount: true },
       }),
       prisma.purchase.aggregate({
-        where: { organizationId },
+        where: { organizationId, deletedAt: null },
         _sum: { totalAmount: true },
       }),
       prisma.inventory.count({
@@ -119,7 +120,7 @@ export async function getDashboardStats(organizationId: string): Promise<unknown
         take: 5,
       }),
       prisma.purchase.findMany({
-        where: { organizationId },
+        where: { organizationId, deletedAt: null },
         select: {
           id: true,
           purchaseCode: true,
@@ -175,7 +176,7 @@ export async function getDashboardStats(organizationId: string): Promise<unknown
         where: { organizationId, deletedAt: null, status: { not: "Cancelled" } },
         _sum: { totalAmount: true, amountPaid: true },
       }),
-      getReturnCredits(organizationId),
+      getReturnCreditsPaise(organizationId),
       // Unallocated payments sitting as cash on customer accounts
       prisma.payment.aggregate({
         where: { organizationId, deletedAt: null, saleId: null },
@@ -183,9 +184,12 @@ export async function getDashboardStats(organizationId: string): Promise<unknown
       }),
     ]);
 
-    const unpaidSales = toMoneyNumber(outstanding._sum.totalAmount ?? 0) - toMoneyNumber(outstanding._sum.amountPaid ?? 0);
-    const unallocated = toMoneyNumber(unallocatedPayments._sum.amount ?? 0);
-    const netOutstanding = Math.max(0, unpaidSales - returnCredits - unallocated);
+    const unpaidSalesPaise =
+      toPaise(outstanding._sum.totalAmount ?? 0) - toPaise(outstanding._sum.amountPaid ?? 0);
+
+    const unallocatedPaise = toPaise(unallocatedPayments._sum.amount ?? 0);
+    const netOutstandingPaise = unpaidSalesPaise - returnCredits - unallocatedPaise;
+    const netOutstanding = fromPaise(netOutstandingPaise > 0n ? netOutstandingPaise : 0n);
 
     return {
       totalProducts,

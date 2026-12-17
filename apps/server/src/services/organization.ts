@@ -1,6 +1,11 @@
 import prisma from "@dms/db";
-import type { OrganizationCreateInput, OrganizationUpdateInput } from "@dms/shared";
+import {
+  can,
+  type OrganizationCreateInput,
+  type OrganizationUpdateInput,
+} from "@dms/shared";
 import { forbidden, notFound } from "../http";
+import { resolveMemberPermissions } from "./rbac";
 
 async function findMembership(userId: string, organizationId: string) {
   return prisma.member.findFirst({
@@ -191,7 +196,14 @@ export async function updateOrganization(
   data: OrganizationUpdateInput,
   userId: string
 ) {
-  const membership = await findMembership(userId, organizationId);
+  const membership = await prisma.member.findFirst({
+    where: { userId, organizationId },
+    include: {
+      customRole: {
+        include: { permissions: true },
+      },
+    },
+  });
 
   if (!membership) {
     throw forbidden(
@@ -200,10 +212,11 @@ export async function updateOrganization(
     );
   }
 
-  const role = membership.role?.toLowerCase();
-  if (role !== "owner" && role !== "adminrole" && role !== "admin") {
+  const permissions = resolveMemberPermissions(membership);
+
+  if (!can(permissions, "settings", "update")) {
     throw forbidden(
-      "Only organization owners or administrators can edit company details",
+      "You do not have permission to edit company details",
       "INSUFFICIENT_PERMISSIONS"
     );
   }

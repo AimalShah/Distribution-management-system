@@ -25,7 +25,9 @@ const orgB = () => org({ id: "org_b", name: "Beta Logistics", slug: "beta" });
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => {};
+
   Element.prototype.releasePointerCapture = () => {};
+
   Element.prototype.scrollIntoView = () => {};
 });
 
@@ -118,6 +120,7 @@ describe("CompanySwitcher", () => {
   it("shows busy state and prevents duplicate switch calls while switching is in progress (flag G-2)", async () => {
     const user = userEvent.setup();
     let resolvePost: (val: any) => void = () => {};
+
     apiPost.mockReturnValue(new Promise((resolve) => { resolvePost = resolve; }));
 
     renderSwitcher();

@@ -28,6 +28,7 @@ vi.mock("@dms/db", () => ({
 }));
 
 const app = createApp();
+
 const ORG = "org_1";
 
 const bookerFixture = (overrides: Record<string, unknown> = {}) => ({
@@ -101,6 +102,7 @@ describe("POST /api/order-bookers", () => {
 
   it("creates a new order booker with valid payload", async () => {
     orderBookerModel.findFirst.mockResolvedValue(null); // No collision on code
+
     const res = await request(app)
       .post("/api/order-bookers")
       .set(ORGANIZATION_HEADER, ORG)
@@ -124,6 +126,7 @@ describe("POST /api/order-bookers", () => {
 
   it("returns 409 conflict when code already exists in organization", async () => {
     orderBookerModel.findFirst.mockResolvedValue(bookerFixture({ code: "OB-001" }));
+
     const res = await request(app)
       .post("/api/order-bookers")
       .set(ORGANIZATION_HEADER, ORG)
@@ -140,6 +143,7 @@ describe("POST /api/order-bookers", () => {
 describe("PATCH /api/order-bookers/:id", () => {
   it("returns 404 if order booker does not exist in organization", async () => {
     orderBookerModel.findFirst.mockResolvedValue(null);
+
     const res = await request(app)
       .patch("/api/order-bookers/ob_999")
       .set(ORGANIZATION_HEADER, ORG)

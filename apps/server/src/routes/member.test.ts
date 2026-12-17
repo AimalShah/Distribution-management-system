@@ -630,6 +630,83 @@ describe("PATCH /api/members/:id/role", () => {
 });
 
 describe("the member mounts terminate themselves", () => {
+  it("403s when caller has only users:create and tries to delete or update role", async () => {
+    memberModel.findFirst.mockImplementation(async ({ where }) => {
+      if (where.id) {
+        return memberFixture({ id: where.id, role: "member" });
+      }
+
+      return memberFixture({
+        userId: where.userId,
+        role: "member",
+        roleId: "role_creator_only",
+        customRole: {
+          permissions: [{ resource: "users", action: "create" }],
+        },
+      });
+    });
+
+    const delRes = await asCaller(request(app).delete("/api/members/mem_2"));
+    expect(delRes.status).toBe(403);
+    expect(delRes.body.code).toBe("INSUFFICIENT_ROLE");
+
+    const patchRes = await asCaller(
+      request(app).patch("/api/members/mem_2/role").send({ role: "member" })
+    );
+
+    expect(patchRes.status).toBe(403);
+    expect(patchRes.body.code).toBe("INSUFFICIENT_ROLE");
+  });
+
+  it("403s plain member without users:view on GET members and available-users", async () => {
+    memberModel.findFirst.mockImplementation(async ({ where }) =>
+      where.userId === OWNER
+        ? memberFixture({ userId: where.userId, role: "member", roleId: null })
+        : null
+    );
+
+    const membersRes = await asCaller(
+      request(app).get(`/api/organizations/${ORG}/members`)
+    );
+
+    expect(membersRes.status).toBe(403);
+    expect(membersRes.body.code).toBe("INSUFFICIENT_ROLE");
+
+    const availRes = await asCaller(
+      request(app).get(`/api/organizations/${ORG}/available-users`)
+    );
+
+    expect(availRes.status).toBe(403);
+    expect(availRes.body.code).toBe("INSUFFICIENT_ROLE");
+  });
+
+  it("allows custom role with users:view on GET members and available-users", async () => {
+    memberModel.findFirst.mockImplementation(async ({ where }) =>
+      where.userId === OWNER
+        ? memberFixture({
+            userId: where.userId,
+            role: "member",
+            roleId: "role_viewer",
+            customRole: {
+              permissions: [{ resource: "users", action: "view" }],
+            },
+          })
+        : null
+    );
+
+    const membersRes = await asCaller(
+      request(app).get(`/api/organizations/${ORG}/members`)
+    );
+
+    expect(membersRes.status).toBe(200);
+
+    const availRes = await asCaller(
+      request(app).get(`/api/organizations/${ORG}/available-users`)
+    );
+
+    expect(availRes.status).toBe(200);
+  });
+
   it("404s an unknown path under /api/members", async () => {
     // Otherwise it would reach authContext and answer 400
     // ORGANIZATION_REQUIRED for a path that does not exist.

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import {
   InventoryAdjustSchema,
   InventoryCreateSchema,
@@ -7,6 +8,7 @@ import {
   inventoryListQuerySchema,
   inventoryLogsQuerySchema,
   lowStockQuerySchema,
+  type InventoryBulkImportRow,
 } from "@dms/shared";
 import { asyncHandler, badRequest } from "../http";
 import {
@@ -26,6 +28,32 @@ import {
   updateInventorySettings,
 } from "../services/inventory";
 import { requireUserId } from "../middleware/auth-context";
+
+const MAX_BULK_IMPORT_ROWS = 5000;
+
+const MAX_BULK_IMPORT_CSV_CHARS = 5 * 1024 * 1024; // 5 MB
+
+const expiringBatchesQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(3650).default(30),
+  limit: z.coerce.number().int().min(1).max(500).default(5),
+});
+
+const bulkImportRawRowSchema = z.object({
+  productCode: z.union([z.string(), z.number()]).optional(),
+  productName: z.string().optional(),
+  quantityOnHand: z.union([z.number(), z.string()]).optional(),
+  reorderLevel: z.union([z.number(), z.string()]).optional(),
+  maxStockLevel: z.union([z.number(), z.string()]).optional(),
+});
+
+const bulkImportRowsArraySchema = z.array(bulkImportRawRowSchema);
+
+const bulkImportPayloadSchema = z.union([
+  z.array(z.unknown()),
+  z.object({ rows: z.array(z.unknown()) }),
+  z.string().max(MAX_BULK_IMPORT_CSV_CHARS),
+  z.object({ csv: z.string().max(MAX_BULK_IMPORT_CSV_CHARS) }),
+]);
 
 export const inventoryRouter: Router = Router();
 
@@ -85,8 +113,7 @@ inventoryRouter.get(
 inventoryRouter.get(
   "/batches/expiring",
   asyncHandler(async (req, res) => {
-    const days = req.query.days ? Number(req.query.days) : 30;
-    const limit = req.query.limit ? Number(req.query.limit) : 5;
+    const { days, limit } = expiringBatchesQuerySchema.parse(req.query);
     const result = await getExpiringSoonBatches(req.auth.organizationId, days, limit);
     res.json(result);
   })
@@ -127,33 +154,47 @@ inventoryRouter.post(
 inventoryRouter.post(
   "/bulk-import",
   asyncHandler(async (req, res) => {
-    let rows: any[] = [];
+    const payload = bulkImportPayloadSchema.safeParse(req.body);
 
-    if (Array.isArray(req.body)) {
-      rows = req.body;
-    } else if (req.body && Array.isArray(req.body.rows)) {
-      rows = req.body.rows;
-    } else if (typeof req.body === "string" || (req.body && typeof req.body.csv === "string")) {
-      const csvStr = typeof req.body === "string" ? req.body : req.body.csv;
+    if (!payload.success) {
+      throw badRequest(
+        "Request body must contain 'rows' array or 'csv' string",
+        "INVALID_BULK_IMPORT_PAYLOAD"
+      );
+    }
 
-      const parsed = Papa.parse<Record<string, any>>(csvStr, {
+    let rawRows: unknown[] = [];
+
+    if (Array.isArray(payload.data)) {
+      rawRows = payload.data;
+    } else if (typeof payload.data === "object" && "rows" in payload.data) {
+      rawRows = payload.data.rows;
+    } else {
+      const csvStr =
+        typeof payload.data === "string" ? payload.data : payload.data.csv;
+
+      const parsed = Papa.parse<Record<string, unknown>>(csvStr, {
         header: true,
         skipEmptyLines: "greedy",
       });
 
-      rows = parsed.data.map((r) => ({
+      rawRows = parsed.data.map((r) => ({
         productCode: r.productCode || r.product_code || r.code || r.sku,
         productName: r.productName || r.product_name || r.name,
         quantityOnHand: r.quantityOnHand ?? r.quantity ?? r.qty ?? r.stock,
         reorderLevel: r.reorderLevel ?? r.reorder_level ?? r.minStock,
         maxStockLevel: r.maxStockLevel ?? r.max_stock_level ?? r.maxStock,
       }));
-    } else {
+    }
+
+    if (rawRows.length > MAX_BULK_IMPORT_ROWS) {
       throw badRequest(
-        "Request body must contain 'rows' array or 'csv' string",
-        "INVALID_BULK_IMPORT_PAYLOAD"
+        `Bulk import is limited to ${MAX_BULK_IMPORT_ROWS} rows per request`,
+        "BULK_IMPORT_ROW_LIMIT_EXCEEDED"
       );
     }
+
+    const rows = bulkImportRowsArraySchema.parse(rawRows) as InventoryBulkImportRow[];
 
     const userId = requireUserId(req.auth.userId);
     const result = await bulkImportInventory(rows, req.auth.organizationId, userId);

@@ -18,9 +18,10 @@ import type { Prisma } from "@dms/db";
  * excludes those rows and no call site restates it. `notSoftDeleted` carries
  * the rule on its own for a count whose whole scope is that one rule.
  *
- * Only `Sale`, `Return` and `Payment` have a `deletedAt` column in the schema.
- * `Purchase`, `Inventory`, and the rows behind them have no such column, and
- * their scopes deliberately say nothing about one.
+ * `Sale`, `Purchase`, `Return` and `Payment` have a `deletedAt` column in the
+ * schema, so their scopes exclude soft-deleted rows. `Inventory` and the rows
+ * behind it have no such column, and their scopes deliberately say nothing
+ * about one.
  *
  * Consumers: `services/reports/sales-report.ts`, `services/reports/purchase-report.ts`,
  * `services/reports/inventory-report.ts`, and the customer ledger in
@@ -179,9 +180,9 @@ export const saleItemScope = ({ organizationId, window, brandId, brandOnLine }: 
   return where;
 };
 
-/** An in-tenant purchase in this window, of this brand — the document grain, through the purchase's items. */
+/** An active, in-tenant purchase in this window, of this brand — the document grain, through the purchase's items. */
 export const purchaseScope = ({ organizationId, window, brandId }: ScopeInput): Prisma.PurchaseWhereInput => {
-  const where: Prisma.PurchaseWhereInput = { organizationId };
+  const where: Prisma.PurchaseWhereInput = { organizationId, ...notSoftDeleted };
 
   if (hasBound(window)) {
     where.purchaseDate = window;
@@ -226,6 +227,20 @@ export const paymentScope = ({ organizationId, window }: WindowScopeInput): Pris
 
   if (hasBound(window)) {
     where.paidAt = window;
+  }
+
+  return where;
+};
+
+/** An active supplier payment in this tenant and window. */
+export const supplierPaymentScope = ({
+  organizationId,
+  window,
+}: WindowScopeInput): Prisma.SupplierPaymentWhereInput => {
+  const where: Prisma.SupplierPaymentWhereInput = { organizationId, ...notSoftDeleted };
+
+  if (hasBound(window)) {
+    where.paymentDate = window;
   }
 
   return where;

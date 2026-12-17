@@ -101,6 +101,7 @@ async function assertInventoryLogReconciliation(productId: string) {
   const inv = await prisma.inventory.findFirst({
     where: { organizationId: t.organizationId, productId },
   });
+
   if (!inv) throw new Error(`Inventory row missing for product ${productId}`);
 
   const logs = await prisma.inventoryLog.findMany({
@@ -111,8 +112,10 @@ async function assertInventoryLogReconciliation(productId: string) {
   expect(logs.length).toBeGreaterThan(0);
 
   let cumulativeDelta = 0;
+
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
+
     if (i === 0) {
       expect(log.previousQty).toBe(0);
     } else {
@@ -136,6 +139,7 @@ async function assertBatchReconciliation(productId: string) {
   const inv = await prisma.inventory.findFirst({
     where: { organizationId: t.organizationId, productId },
   });
+
   if (!inv) throw new Error(`Inventory row missing for product ${productId}`);
 
   const batches = await prisma.stockBatch.findMany({
@@ -202,7 +206,7 @@ async function assertCustomerLedgerReconciliation(customerId: string) {
   const unallocated = unallocatedPayments.reduce((sum, p) => sum + Number(p.amount), 0);
 
   const netBalance = unpaidSales - returnCredits - unallocated;
-  const expectedClosing = Math.max(0, netBalance);
+  const expectedClosing = netBalance;
 
   const ledgerRes = (await ok(api.raw(t)("get", `/customers/${customerId}/ledger`))).body;
   const apiClosing = ledgerRes?.totals?.closingBalance;
@@ -277,10 +281,12 @@ describe("Reconciliation — Invariant 1: InventoryLog vs QuantityOnHand", () =>
 
     // 3. Sale dispatch (25 units)
     const cust = await createIsolatedCustomer(t, "cust-inv-1");
+
     const sale = await createSale(t, {
       customerId: cust.id,
       items: [{ productId: prod.id, quantity: 25 }],
     });
+
     await assertInventoryLogReconciliation(prod.id);
 
     // 4. Return restock (5 units RESTOCKABLE)
@@ -289,6 +295,7 @@ describe("Reconciliation — Invariant 1: InventoryLog vs QuantityOnHand", () =>
       saleId: sale.id,
       items: [{ productId: prod.id, quantity: 5, condition: "RESTOCKABLE" }],
     });
+
     await assertInventoryLogReconciliation(prod.id);
 
     // 5. Return write-off (3 units DAMAGED — credited but NOT restocked)
@@ -338,10 +345,12 @@ describe("Reconciliation — Invariant 1: InventoryLog vs QuantityOnHand", () =>
     await assertInventoryLogReconciliation(prod.id);
 
     const cust = await createIsolatedCustomer(t, "cust-inv-rev");
+
     const sale = await createSale(t, {
       customerId: cust.id,
       items: [{ productId: prod.id, quantity: 15 }],
     });
+
     await assertInventoryLogReconciliation(prod.id);
 
     // Soft-delete sale -> stock restored (movementType: RETURN)
@@ -358,6 +367,7 @@ describe("Reconciliation — Invariant 1: InventoryLog vs QuantityOnHand", () =>
       saleId: sale.id,
       items: [{ productId: prod.id, quantity: 5, condition: "RESTOCKABLE" }],
     });
+
     await assertInventoryLogReconciliation(prod.id);
 
     // Soft-delete return -> stock taken back out (movementType: OUT)
@@ -398,10 +408,12 @@ describe("Reconciliation — Invariant 2: StockBatch vs QuantityOnHand", () => {
     // 4. Sale 1: Sell 25 units.
     // FEFO order: EXP-SOON (10d) is deducted first (all 15 units), then OPENING or EXP-LATER.
     const cust = await createIsolatedCustomer(t, "cust-batch-1");
+
     const sale = await createSale(t, {
       customerId: cust.id,
       items: [{ productId: prod.id, quantity: 25 }],
     });
+
     await assertBatchReconciliation(prod.id);
 
     // Verify EXP-SOON was depleted to 0
@@ -450,10 +462,12 @@ describe("Reconciliation — Invariant 2: StockBatch vs QuantityOnHand", () => {
     await assertBatchReconciliation(prod.id);
 
     const cust = await createIsolatedCustomer(t, "cust-batch-del");
+
     const sale = await createSale(t, {
       customerId: cust.id,
       items: [{ productId: prod.id, quantity: 20 }],
     });
+
     await assertBatchReconciliation(prod.id);
 
     // Delete sale -> replenishes batch to 30
@@ -478,6 +492,7 @@ describe("Reconciliation — Invariant 3: Customer Ledger vs Document Aggregates
       customerId: cust.id,
       items: [{ productId: prod.id, quantity: 10, unitPrice: 25, taxPercent: 10 }],
     });
+
     const s1State = await assertCustomerLedgerReconciliation(cust.id);
     expectMoney(s1State.expectedClosing, 275.00);
 
@@ -488,6 +503,7 @@ describe("Reconciliation — Invariant 3: Customer Ledger vs Document Aggregates
       amount: 100.00,
       method: "Cash",
     });
+
     const s2State = await assertCustomerLedgerReconciliation(cust.id);
     expectMoney(s2State.expectedClosing, 175.00);
 
@@ -497,6 +513,7 @@ describe("Reconciliation — Invariant 3: Customer Ledger vs Document Aggregates
       amount: 50.00,
       method: "Bank Transfer",
     });
+
     const s3State = await assertCustomerLedgerReconciliation(cust.id);
     expectMoney(s3State.expectedClosing, 125.00);
 
@@ -506,6 +523,7 @@ describe("Reconciliation — Invariant 3: Customer Ledger vs Document Aggregates
       saleId: sale1.id,
       items: [{ productId: prod.id, quantity: 2, condition: "RESTOCKABLE" }],
     });
+
     const s4State = await assertCustomerLedgerReconciliation(cust.id);
     expectMoney(s4State.expectedClosing, 70.00); // 125.00 - 55.00 = 70.00
 
@@ -514,6 +532,7 @@ describe("Reconciliation — Invariant 3: Customer Ledger vs Document Aggregates
       customerId: cust.id,
       items: [{ productId: prod.id, quantity: 4, unitPrice: 25, taxPercent: 10 }],
     });
+
     const s5State = await assertCustomerLedgerReconciliation(cust.id);
     expectMoney(s5State.expectedClosing, 180.00); // 70.00 + 110.00 = 180.00
 
@@ -556,6 +575,7 @@ describe("Reconciliation — Invariant 4: Store Credit Pool vs Returns & Payment
       customerId: cust.id,
       items: [{ productId: prod.id, quantity: 5, unitPrice: 20, taxPercent: 10 }],
     });
+
     await createPayment(t, {
       customerId: cust.id,
       saleId: sale1.id,
@@ -626,6 +646,7 @@ describe("Reconciliation — Invariant 4: Store Credit Pool vs Returns & Payment
       amount: 30.00,
       method: "Store Credit",
     });
+
     const pool4 = await assertStoreCreditReconciliation(cust.id);
     expectMoney(pool4.expectedAvailableStoreCredit, 14.00); // 44 - 30 = 14
 
@@ -670,6 +691,7 @@ describe("Reconciliation — Invariant 5: Dashboard Organization-Wide Financial 
       customerId: custA.id,
       items: [{ productId: prodA.id, quantity: 5, unitPrice: 30, taxPercent: 10 }],
     });
+
     // Cust A pays $65.00
     await createPayment(t, {
       customerId: custA.id,
@@ -683,6 +705,7 @@ describe("Reconciliation — Invariant 5: Dashboard Organization-Wide Financial 
       customerId: custB.id,
       items: [{ productId: prodB.id, quantity: 4, unitPrice: 50, taxPercent: 10 }],
     });
+
     // Cust B makes unallocated payment of $50.00
     await createPayment(t, {
       customerId: custB.id,
@@ -706,6 +729,7 @@ describe("Reconciliation — Invariant 5: Dashboard Organization-Wide Financial 
       where: { organizationId: t.organizationId, deletedAt: null, status: { not: "Cancelled" } },
       _sum: { totalAmount: true, amountPaid: true },
     });
+
     const expectedUnpaid =
       Number(unpaidSalesAgg._sum.totalAmount ?? 0) - Number(unpaidSalesAgg._sum.amountPaid ?? 0);
 
@@ -715,6 +739,7 @@ describe("Reconciliation — Invariant 5: Dashboard Organization-Wide Financial 
         items: { select: { quantity: true, unitPrice: true, taxAmount: true, discount: true } },
       },
     });
+
     const expectedReturnCredits = returns.reduce(
       (sum, ret) =>
         sum +
@@ -729,6 +754,7 @@ describe("Reconciliation — Invariant 5: Dashboard Organization-Wide Financial 
       where: { organizationId: t.organizationId, deletedAt: null, saleId: null },
       _sum: { amount: true },
     });
+
     const expectedUnallocated = Number(unallocatedAgg._sum.amount ?? 0);
 
     const expectedOutstanding = Math.max(0, expectedUnpaid - expectedReturnCredits - expectedUnallocated);
@@ -739,12 +765,14 @@ describe("Reconciliation — Invariant 5: Dashboard Organization-Wide Financial 
       where: { organizationId: t.organizationId, deletedAt: null },
       _sum: { totalAmount: true },
     });
+
     expectMoney(stats.totalSalesAmount, salesTotal._sum.totalAmount ?? 0);
 
     const purchasesTotal = await prisma.purchase.aggregate({
       where: { organizationId: t.organizationId, deletedAt: null },
       _sum: { totalAmount: true },
     });
+
     expectMoney(stats.totalPurchasesAmount, purchasesTotal._sum.totalAmount ?? 0);
   });
 });

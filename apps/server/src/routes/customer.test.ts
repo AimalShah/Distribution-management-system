@@ -823,6 +823,33 @@ describe("GET /api/customers/:id/ledger", () => {
       closingBalance: 70,
     });
   });
+
+  it("carries forward negative running balances for advance payments instead of flooring to 0", async () => {
+    customerModel.findFirst.mockResolvedValue(customerFixture());
+    saleModel.findMany.mockResolvedValue([
+      { saleCode: "SAL-002", saleDate: new Date("2026-01-10T00:00:00.000Z"), totalAmount: 60, dueDate: null },
+    ]);
+    returnModel.findMany.mockResolvedValue([]);
+    paymentModel.findMany.mockResolvedValue([
+      { paymentCode: "PMT-ADV", paidAt: new Date("2026-01-02T00:00:00.000Z"), amount: 100, method: "Cash" },
+    ]);
+
+    const res = await request(app)
+      .get("/api/customers/cust_1/ledger")
+      .set(ORGANIZATION_HEADER, ORG);
+
+    expect(res.status).toBe(200);
+    expect(res.body.entries).toEqual([
+      expect.objectContaining({ type: "payment", reference: "PMT-ADV", credit: 100, balance: -100 }),
+      expect.objectContaining({ type: "invoice", reference: "SAL-002", debit: 60, balance: -40 }),
+    ]);
+    expect(res.body.totals).toEqual({
+      invoices: 60,
+      credits: 0,
+      payments: 100,
+      closingBalance: -40,
+    });
+  });
 });
 
 describe("GET /api/customers/:id/statement/pdf", () => {

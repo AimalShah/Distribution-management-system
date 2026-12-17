@@ -22,14 +22,19 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+
 const REPO = path.resolve(HERE, "..", "..");
 
 export const BASE_URL = process.env.QA_BASE_URL ?? "http://localhost:5173";
+
 export const API_URL = process.env.QA_API_URL ?? "http://localhost:4000";
+
 export const EMAIL = process.env.QA_EMAIL ?? "owner@test.com";
+
 export const PASSWORD = process.env.QA_PASSWORD ?? "admin123";
 
 const ARTIFACTS = path.join(HERE, "artifacts");
+
 fs.mkdirSync(ARTIFACTS, { recursive: true });
 
 export const log = (...args) => console.log(new Date().toISOString().slice(11, 19), ...args);
@@ -69,6 +74,7 @@ export async function launch() {
   page.on("pageerror", (error) => consoleErrors.push(`pageerror: ${error.message}`));
   page.on("console", (message) => {
     if (message.type() !== "error") return;
+
     // TRANSIENT: the API dev server restarts via `tsx watch` between QA runs;
     // requests in flight during that window come back empty. Restart noise,
     // not app errors.
@@ -264,10 +270,13 @@ export async function ensureFixtures({ api }) {
     if (existing?.id) return existing;
 
     const categories = await list("/categories", "data");
+
     const category =
       categories.find((c) => c.name === "QA") ??
       (await api("POST", "/categories", { name: "QA", shortCode: null, description: null }));
+
     const brands = await list(`/brands?categoryId=${category.id}`, "data");
+
     const brand =
       (brands.find((b) => b.categoryId === category.id) ??
         (await api("POST", "/brands", { name: "QA", categoryId: category.id, shortCode: null, description: null })));

@@ -530,6 +530,26 @@ describe("PATCH /api/organizations/:id", () => {
     expect(organizationModel.update).not.toHaveBeenCalled();
   });
 
+  it("allows a custom role with settings:update permission to edit company details", async () => {
+    memberModel.findFirst.mockResolvedValueOnce({
+      id: "mem_custom",
+      userId: USER,
+      organizationId: ORG,
+      role: "member",
+      customRole: {
+        permissions: [{ resource: "settings", action: "update" }],
+      },
+    });
+
+    const res = await request(app)
+      .patch(`/api/organizations/${ORG}`)
+      .set(USER_HEADER, USER)
+      .send({ name: "Updated Corp" });
+
+    expect(res.status).toBe(200);
+    expect(organizationModel.update).toHaveBeenCalled();
+  });
+
   it("400s when organization name is blank", async () => {
     const res = await request(app)
       .patch(`/api/organizations/${ORG}`)

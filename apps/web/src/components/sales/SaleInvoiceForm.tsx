@@ -65,6 +65,7 @@ export function SaleInvoiceForm({
 }: SaleInvoiceFormProps) {
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
+
   const [creditLimitWarning, setCreditLimitWarning] = useState<{
     outstanding: number;
     limit: number;
@@ -74,6 +75,7 @@ export function SaleInvoiceForm({
 
   // Fetch customers and products for dropdowns
   const { data: customersData } = useSWR("/customers?page=1&pageSize=100", fetcher);
+
   const customers: {
     id: string;
     name: string;
@@ -96,6 +98,7 @@ export function SaleInvoiceForm({
 
   const salesmen: { id: string; name: string; role?: string }[] = useMemo(() => {
     const list: any[] = Array.isArray(membersData) ? membersData : [];
+
     return list
       .filter((m) => !m.user?.banned)
       .map((m) => ({
@@ -218,6 +221,7 @@ export function SaleInvoiceForm({
   useEffect(() => {
     if (!form.getValues("salesmanId")) {
       const isSalesman = membership?.role?.toLowerCase() === "salesman";
+
       if (isSalesman && currentUserId) {
         form.setValue("salesmanId", currentUserId);
       } else if (currentUserId) {
@@ -288,6 +292,7 @@ export function SaleInvoiceForm({
 
     if (selectedProd) {
       const tier = form.getValues("pricingTier") || "retail";
+
       const tierPrice =
         tier === "wholesale"
           ? (Number(selectedProd.wholesalePrice) || Number(selectedProd.unitPrice) || 0)
@@ -307,11 +312,13 @@ export function SaleInvoiceForm({
     items.forEach((item: any, idx: number) => {
       if (item.productId) {
         const prod = productById.get(item.productId);
+
         if (prod) {
           const tierPrice =
             newTier === "wholesale"
               ? (Number(prod.wholesalePrice) || Number(prod.unitPrice) || 0)
               : (Number(prod.retailPrice) || Number(prod.unitPrice) || 0);
+
           form.setValue(`items.${idx}.unitPrice`, tierPrice);
         }
       }

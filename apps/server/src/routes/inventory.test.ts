@@ -891,5 +891,28 @@ describe("POST /api/inventory/bulk-import", () => {
     expect(res.body.success).toBe(1);
     expect(res.body.errors).toHaveLength(0);
   });
+
+  it("rejects bulk imports exceeding the 5000-row cap", async () => {
+    const csv =
+      "productCode,quantityOnHand\n" +
+      Array.from({ length: 5001 }, () => "P,1").join("\n");
+
+    const res = await request(app)
+      .post("/api/inventory/bulk-import")
+      .set(auth())
+      .send({ csv });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("BULK_IMPORT_ROW_LIMIT_EXCEEDED");
+  });
+
+  it("validates query params on GET /api/inventory/batches/expiring", async () => {
+    const res = await request(app)
+      .get("/api/inventory/batches/expiring?days=-5&limit=abc")
+      .set(auth());
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+  });
 });
 

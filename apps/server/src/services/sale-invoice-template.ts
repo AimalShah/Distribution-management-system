@@ -240,10 +240,10 @@ export function renderSaleInvoiceHtml(
       </div>
       <div class="doc-meta">
         <div class="doc-type">${isTaxInvoice ? "Tax Invoice" : "Invoice"}</div>
-        <h2 class="doc-code">${sale.saleCode}</h2>
+        <h2 class="doc-code">${escapeHtml(sale.saleCode)}</h2>
         <p class="doc-date">Date: ${formattedDate}</p>
         ${formattedDueDate ? `<p class="doc-date">Due: ${formattedDueDate}</p>` : ""}
-        <p class="doc-date">Status: ${sale.status}</p>
+        <p class="doc-date">Status: ${escapeHtml(sale.status)}</p>
       </div>
     </div>
 

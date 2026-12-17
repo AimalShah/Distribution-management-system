@@ -2,8 +2,10 @@ import prisma from "@dms/db";
 import type { Prisma } from "@dms/db";
 import {
   calculateSaleBreakdown,
+  fromPaise,
   isInvalidSaleTotal,
   toMoneyNumber,
+  toPaise,
   type SaleInvoiceInput,
   type SaleUpdateInput,
 } from "@dms/shared";
@@ -150,6 +152,14 @@ export async function getSalesByCustomer({
 }
 
 export async function createSale(data: SaleInvoiceInput, organizationId: string, userId: string) {
+  if (data.status === "Cancelled") {
+    throw badRequest(
+      "Cannot create an invoice directly in Cancelled status",
+      "INVALID_SALE_STATUS",
+      { status: data.status }
+    );
+  }
+
   // The document's money figures are derived before the transaction opens, for
   // two reasons. A line's GST rate falls back to its product's rate, so the
   // products have to be read first; and the invalid-total refusal has to run
@@ -227,6 +237,36 @@ export async function createSale(data: SaleInvoiceInput, organizationId: string,
       );
     }
 
+    if (data.salesmanId && data.salesmanId !== userId) {
+      const salesmanMember = await tx.member.findFirst({
+        where: { userId: data.salesmanId, organizationId },
+        select: { id: true },
+      });
+
+      if (!salesmanMember) {
+        throw badRequest(
+          "The salesman does not belong to this organization",
+          "SALESMAN_NOT_IN_ORGANIZATION",
+          { salesmanId: data.salesmanId }
+        );
+      }
+    }
+
+    if (data.orderBookerId) {
+      const orderBooker = await tx.orderBooker.findFirst({
+        where: { id: data.orderBookerId, organizationId },
+        select: { id: true },
+      });
+
+      if (!orderBooker) {
+        throw badRequest(
+          "The order booker does not exist in this organization",
+          "ORDER_BOOKER_NOT_IN_ORGANIZATION",
+          { orderBookerId: data.orderBookerId }
+        );
+      }
+    }
+
     const saleDate = data.saleDate ?? new Date();
 
     const saleCode = await nextDocumentCode(tx, organizationId, "sale", saleDate);
@@ -248,6 +288,16 @@ export async function createSale(data: SaleInvoiceInput, organizationId: string,
     // then allowed when it comes back with `overrideCreditLimit`. Whether the
     // caller is allowed to override is a permission question the route owns.
     if (customer.creditLimit !== null && customer.creditLimit !== undefined) {
+      // Lock the customer row for the duration of this transaction so two
+      // concurrent sales for the same customer serialize their credit-limit check.
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        await tx.$queryRaw`
+          SELECT id FROM "customer"
+          WHERE id = ${data.customerId} AND "organizationId" = ${organizationId}
+          FOR UPDATE
+        `;
+      }
+
       const ledger = await tx.sale.aggregate({
         where: {
           customerId: data.customerId,
@@ -287,28 +337,39 @@ export async function createSale(data: SaleInvoiceInput, organizationId: string,
         },
       });
 
-      const returnCredits = returnRows.reduce(
+      const returnCreditsPaise = returnRows.reduce(
         (sum, ret) =>
           sum +
           ret.items.reduce(
             (lineSum, item) =>
-              lineSum + item.quantity * toMoneyNumber(item.unitPrice) + toMoneyNumber(item.taxAmount) - toMoneyNumber(item.discount),
-            0
+              lineSum +
+              BigInt(item.quantity) * toPaise(item.unitPrice) +
+              toPaise(item.taxAmount) -
+              toPaise(item.discount),
+            0n
           ),
-        0
+        0n
       );
 
-      const unpaidSales = toMoneyNumber(ledger._sum.totalAmount ?? 0) - toMoneyNumber(ledger._sum.amountPaid ?? 0);
-      const unallocated = toMoneyNumber(unallocatedPayments._sum.amount ?? 0);
-      const netBalance = unpaidSales - returnCredits - unallocated;
-      const outstanding = Math.max(0, netBalance);
-      const projected = Math.max(0, netBalance + money.total);
+      const unpaidSalesPaise =
+        toPaise(ledger._sum.totalAmount ?? 0) - toPaise(ledger._sum.amountPaid ?? 0);
 
-      if (projected > toMoneyNumber(customer.creditLimit) && !data.overrideCreditLimit) {
+      const unallocatedPaise = toPaise(unallocatedPayments._sum.amount ?? 0);
+      const netBalancePaise = unpaidSalesPaise - returnCreditsPaise - unallocatedPaise;
+      const outstandingPaise = netBalancePaise > 0n ? netBalancePaise : 0n;
+      const projectedRawPaise = netBalancePaise + toPaise(money.total);
+      const projectedPaise = projectedRawPaise > 0n ? projectedRawPaise : 0n;
+      const creditLimitPaise = toPaise(customer.creditLimit);
+
+      if (projectedPaise > creditLimitPaise && !data.overrideCreditLimit) {
         throw conflict(
           "This sale would take the customer over their credit limit",
           "CREDIT_LIMIT_EXCEEDED",
-          { outstanding, limit: toMoneyNumber(customer.creditLimit), projected }
+          {
+            outstanding: fromPaise(outstandingPaise),
+            limit: fromPaise(creditLimitPaise),
+            projected: fromPaise(projectedPaise),
+          }
         );
       }
     }
@@ -432,6 +493,7 @@ export async function createSale(data: SaleInvoiceInput, organizationId: string,
   });
 
   invalidateTenantMetrics(organizationId, "sales");
+
   return result;
 }
 
@@ -458,6 +520,36 @@ export async function updateSale(
         "The customer does not exist in this organization",
         "CUSTOMER_NOT_IN_ORGANIZATION",
         { customerId: data.customerId }
+      );
+    }
+  }
+
+  if (data.salesmanId !== undefined && data.salesmanId !== null) {
+    const salesmanMember = await prisma.member.findFirst({
+      where: { userId: data.salesmanId, organizationId },
+      select: { id: true },
+    });
+
+    if (!salesmanMember) {
+      throw badRequest(
+        "The salesman does not belong to this organization",
+        "SALESMAN_NOT_IN_ORGANIZATION",
+        { salesmanId: data.salesmanId }
+      );
+    }
+  }
+
+  if (data.orderBookerId !== undefined && data.orderBookerId !== null) {
+    const orderBooker = await prisma.orderBooker.findFirst({
+      where: { id: data.orderBookerId, organizationId },
+      select: { id: true },
+    });
+
+    if (!orderBooker) {
+      throw badRequest(
+        "The order booker does not exist in this organization",
+        "ORDER_BOOKER_NOT_IN_ORGANIZATION",
+        { orderBookerId: data.orderBookerId }
       );
     }
   }
@@ -533,6 +625,23 @@ export async function updateSale(
       include: detailInclude,
     });
 
+    // Enforce `amountPaid <= totalAmount` atomically under the row lock held by
+    // `tx.sale.update`: if a discount or tax change reduced the total below what
+    // has already been paid, abort and roll back the transaction.
+    if (
+      updateData.totalAmount !== undefined &&
+      toPaise(sale.amountPaid ?? 0) > toPaise(sale.totalAmount)
+    ) {
+      throw conflict(
+        "The updated total cannot be less than the amount already paid on this invoice",
+        "TOTAL_BELOW_AMOUNT_PAID",
+        {
+          totalAmount: toMoneyNumber(sale.totalAmount),
+          amountPaid: toMoneyNumber(sale.amountPaid),
+        }
+      );
+    }
+
     // An inter-state flip changes how each line's tax splits, and the split
     // lives per line row as well as in the header. The header update above
     // committed its new figures, so the line rows move in the same
@@ -558,6 +667,7 @@ export async function updateSale(
   });
 
   invalidateTenantMetrics(organizationId, "sales");
+
   return updated;
 }
 
@@ -621,7 +731,9 @@ async function deriveSaleMoney(
         taxPercent: item.taxPercent ?? undefined,
       })),
       isInterState: next.isInterState ?? invoice.isInterState,
-      discount: next.discount ?? (typeof invoice.discount === "number" ? invoice.discount : undefined),
+      discount:
+        next.discount ??
+        (invoice.discount != null ? toMoneyNumber(invoice.discount) : undefined),
     });
 
     if (isInvalidSaleTotal(money.total)) {
@@ -751,6 +863,7 @@ export async function deleteSale(id: string, organizationId: string, userId: str
   );
 
   invalidateTenantMetrics(organizationId, "sales");
+
   return result;
 }
 
@@ -814,6 +927,7 @@ export async function restoreSale(id: string, organizationId: string, userId: st
   );
 
   invalidateTenantMetrics(organizationId, "sales");
+
   return result;
 }
 
@@ -827,62 +941,71 @@ export async function restoreSale(id: string, organizationId: string, userId: st
  * Refused while money is against it, for the same reason deletion is: a
  * cancelled invoice nothing can settle would strand the payments.
  */
-export async function cancelSale(id: string, organizationId: string) {
-  const existing = await prisma.sale.findFirst({
-    where: { id, organizationId, deletedAt: null },
-    select: { id: true, saleCode: true, status: true, amountPaid: true },
-  });
-
-  if (!existing) {
-    throw notFound("Sale not found", "SALE_NOT_FOUND");
-  }
-
-  if (existing.status === "Cancelled") {
-    throw conflict("This invoice is already cancelled", "SALE_ALREADY_CANCELLED", {
-      saleCode: existing.saleCode,
+export async function cancelSale(id: string, organizationId: string, userId?: string) {
+  const updated = await prisma.$transaction(async (tx) => {
+    const existing = await tx.sale.findFirst({
+      where: { id, organizationId, deletedAt: null },
+      select: { id: true, saleCode: true, status: true, amountPaid: true },
     });
-  }
 
-  if (toMoneyNumber(existing.amountPaid) > 0) {
-    throw conflict(
-      "This invoice has payments recorded against it. Correct them first, " +
-        "then cancel the invoice.",
-      "SALE_HAS_PAYMENTS",
-      { saleCode: existing.saleCode, amountPaid: existing.amountPaid }
+    if (!existing) {
+      throw notFound("Sale not found", "SALE_NOT_FOUND");
+    }
+
+    if (existing.status === "Cancelled") {
+      throw conflict("This invoice is already cancelled", "SALE_ALREADY_CANCELLED", {
+        saleCode: existing.saleCode,
+      });
+    }
+
+    if (toMoneyNumber(existing.amountPaid) > 0) {
+      throw conflict(
+        "This invoice has payments recorded against it. Correct them first, " +
+          "then cancel the invoice.",
+        "SALE_HAS_PAYMENTS",
+        { saleCode: existing.saleCode, amountPaid: existing.amountPaid }
+      );
+    }
+
+    // A cancelled invoice that still carries returns would leave the customer's
+    // goods credited against a document that never happened. Same refusal the
+    // delete gives, for the same reason.
+    const activeReturns = await tx.return.count({
+      where: { saleId: existing.id, organizationId, deletedAt: null },
+    });
+
+    if (activeReturns > 0) {
+      throw conflict(
+        "Returns have been recorded against this invoice. Delete those first, " +
+          "then cancel the invoice.",
+        "SALE_HAS_RETURNS",
+        { saleCode: existing.saleCode, returns: activeReturns }
+      );
+    }
+
+    const cancelled = await tx.sale.update({
+      where: { id, organizationId },
+      data: { status: "Cancelled", statusBeforeCancel: existing.status },
+      include: detailInclude,
+    });
+
+    await recordAuditLog(
+      {
+        organizationId,
+        userId: userId ?? null,
+        entityType: "SALE",
+        entityId: existing.saleCode,
+        action: "CANCEL",
+        details: { id, saleCode: existing.saleCode },
+      },
+      tx
     );
-  }
 
-  // A cancelled invoice that still carries returns would leave the customer's
-  // goods credited against a document that never happened. Same refusal the
-  // delete gives, for the same reason.
-  const activeReturns = await prisma.return.count({
-    where: { saleId: existing.id, organizationId, deletedAt: null },
-  });
-
-  if (activeReturns > 0) {
-    throw conflict(
-      "Returns have been recorded against this invoice. Delete those first, " +
-        "then cancel the invoice.",
-      "SALE_HAS_RETURNS",
-      { saleCode: existing.saleCode, returns: activeReturns }
-    );
-  }
-
-  const updated = await prisma.sale.update({
-    where: { id, organizationId },
-    data: { status: "Cancelled", statusBeforeCancel: existing.status },
-    include: detailInclude,
-  });
-
-  await recordAuditLog({
-    organizationId,
-    entityType: "SALE",
-    entityId: existing.saleCode,
-    action: "CANCEL",
-    details: { id, saleCode: existing.saleCode },
+    return cancelled;
   });
 
   invalidateTenantMetrics(organizationId, "sales");
+
   return updated;
 }
 
@@ -915,6 +1038,7 @@ export async function uncancelSale(id: string, organizationId: string) {
   });
 
   invalidateTenantMetrics(organizationId, "sales");
+
   return updated;
 }
 
@@ -979,11 +1103,14 @@ export async function getSalesmanSummary({
 
   if (startDate || endDate) {
     const saleDateFilter: Prisma.DateTimeFilter = {};
+
     if (startDate) {
       saleDateFilter.gte = startDate;
     }
+
     if (endDate) {
       const end = new Date(endDate);
+
       if (
         end.getHours() === 0 &&
         end.getMinutes() === 0 &&
@@ -992,8 +1119,10 @@ export async function getSalesmanSummary({
       ) {
         end.setHours(23, 59, 59, 999);
       }
+
       saleDateFilter.lte = end;
     }
+
     where.saleDate = saleDateFilter;
   }
 

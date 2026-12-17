@@ -3,11 +3,13 @@ import useSWR from "swr";
 import { AlertTriangle, DollarSign, Layers, Package } from "lucide-react";
 import { Badge } from "@dms/ui";
 import { fetcher } from "../../lib/api";
+import { exportToCsv, type CsvRow } from "../../lib/csv";
 import { LoadErrorState } from "../list/LoadErrorState";
 import { formatDate, formatMoney } from "../../lib/format";
 import {
   KpiCardGrid,
   ReportBreakdownList,
+  ReportExportBar,
   ReportSectionCard,
   ReportTabsSkeleton,
 } from "./ReportPrimitives";
@@ -79,9 +81,33 @@ export function InventoryReportTab({ queryString }: InventoryReportTabProps) {
     return <LoadErrorState error={error} onRetry={() => void mutate()} />;
   }
 
+  const hasExportableData =
+    valuationItems.length > 0 || basic.length > 0 || lowStock.length > 0 || movements.length > 0;
+
+  const handleExportCsv = () => {
+    const rows: CsvRow[] =
+      valuationItems.length > 0
+        ? valuationItems.map((item: any) => ({
+            Product: item.name,
+            Unit: item.unit || "pcs",
+            QuantityOnHand: item.quantityOnHand ?? 0,
+            AverageUnitCost: item.averageUnitCost ?? 0,
+            TotalValue: item.totalValue ?? 0,
+          }))
+        : basic.map((item: any) => ({
+            Product: item.product?.name ?? item.name ?? "",
+            Unit: item.product?.unit ?? item.unit ?? "pcs",
+            QuantityOnHand: item.quantityOnHand ?? 0,
+            ReorderLevel: item.reorderLevel ?? 0,
+          }));
+
+    exportToCsv("inventory-report.csv", rows);
+  };
+
   return (
     <div className="space-y-6">
       {error ? <LoadErrorState error={error} onRetry={() => void mutate()} compact /> : null}
+      <ReportExportBar onExport={handleExportCsv} disabled={!hasExportableData} />
       {/* KPI Cards */}
       <KpiCardGrid cards={cards} />
 

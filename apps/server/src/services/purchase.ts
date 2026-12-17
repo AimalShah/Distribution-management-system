@@ -54,14 +54,20 @@ const lineTotal = (item: PurchasePricedLine) => {
  * were priced under can), so they accept a structural subset of the form item
  * rather than the full create input.
  */
+const isCancelledStatus = (status?: string | null) =>
+  (status ?? "").trim().toLowerCase() === "cancelled";
+
 const linesTax = (data: { items: readonly PurchasePricedLine[] }) =>
-  data.items.reduce(
-    (sum, item) =>
-      sum + fromPaise(percentagePaise(
-        BigInt(item.quantity) * toPaise(item.unitCost) - toPaise(item.itemDiscount ?? 0),
-        item.taxPercent ?? 0
-      )),
-    0
+  fromPaise(
+    data.items.reduce(
+      (sum, item) =>
+        sum +
+        percentagePaise(
+          BigInt(item.quantity) * toPaise(item.unitCost) - toPaise(item.itemDiscount ?? 0),
+          item.taxPercent ?? 0
+        ),
+      0n
+    )
   );
 
 export const calculatePurchaseTotal = (data: {
@@ -190,7 +196,7 @@ export async function createPurchase(
     productId: item.productId,
     quantity: item.quantity,
     unitCost: item.unitCost,
-    totalCost: item.quantity * item.unitCost,
+    totalCost: lineTotal(item),
     batchNumber: item.batchNumber,
     expiryDate: item.expiryDate,
     taxPercent: item.taxPercent,
@@ -257,44 +263,47 @@ export async function createPurchase(
       include: detailInclude,
     });
 
-    for (const item of data.items) {
-      // A receipt can arrive before the product has any stock row, so the
-      // movement carries the reorder level to open it with; the increment
-      // itself stays a single statement the database serialises. The ledger
-      // row and the lot belong to the same movement, so the module writes
-      // them together.
-      const batch: StockMovementRequest["batch"] = item.batchNumber
-        ? {
-            receipt: {
-              batchNumber: item.batchNumber,
-              expiryDate: item.expiryDate,
-              unitCost: item.unitCost,
-              purchaseItemId: purchase.purchaseItems?.find(
-                (pi) => pi.productId === item.productId && pi.batchNumber === item.batchNumber
-              )?.id,
-            },
-          }
-        : { untracked: true };
+    if (!isCancelledStatus(data.status)) {
+      for (const item of data.items) {
+        // A receipt can arrive before the product has any stock row, so the
+        // movement carries the reorder level to open it with; the increment
+        // itself stays a single statement the database serialises. The ledger
+        // row and the lot belong to the same movement, so the module writes
+        // them together.
+        const batch: StockMovementRequest["batch"] = item.batchNumber
+          ? {
+              receipt: {
+                batchNumber: item.batchNumber,
+                expiryDate: item.expiryDate,
+                unitCost: item.unitCost,
+                purchaseItemId: purchase.purchaseItems?.find(
+                  (pi) => pi.productId === item.productId && pi.batchNumber === item.batchNumber
+                )?.id,
+              },
+            }
+          : { untracked: true };
 
-      await applyStockMovement({
-        tx,
-        organizationId,
-        userId,
-        productId: item.productId,
-        direction: "in",
-        quantity: item.quantity,
-        movementType: "IN",
-        reason: `Stock In from Purchase ${purchaseCode}`,
-        reference: purchaseCode,
-        opening: { reorderLevel: 10 },
-        batch,
-      });
+        await applyStockMovement({
+          tx,
+          organizationId,
+          userId,
+          productId: item.productId,
+          direction: "in",
+          quantity: item.quantity,
+          movementType: "IN",
+          reason: `Stock In from Purchase ${purchaseCode}`,
+          reference: purchaseCode,
+          opening: { reorderLevel: 10 },
+          batch,
+        });
+      }
     }
 
     return purchase;
   });
 
   invalidateTenantMetrics(organizationId, "purchases");
+
   return result;
 }
 
@@ -321,6 +330,31 @@ export async function updatePurchase(
         "The supplier does not exist in this organization",
         "SUPPLIER_NOT_IN_ORGANIZATION",
         { supplierId: data.supplierId }
+      );
+    }
+  }
+
+  // Header-only updates never replay stock movements, so transitioning a
+  // purchase into or out of Cancelled status is forbidden (otherwise deleting
+  // a purchase flipped to Cancelled would skip stock reversal).
+  if (data.status !== undefined) {
+    if (isCancelledStatus(data.status)) {
+      throw badRequest(
+        "Cannot set a purchase to Cancelled via header update; delete the purchase to reverse its stock.",
+        "INVALID_PURCHASE_STATUS_TRANSITION"
+      );
+    }
+
+    const existingStatus = await prisma.purchase.findFirst({
+      where: { id, organizationId, deletedAt: null },
+      select: { status: true },
+    });
+
+    if (existingStatus && isCancelledStatus(existingStatus.status)) {
+      throw conflict(
+        "Cannot reactivate a cancelled purchase via header update because no stock was received.",
+        "PURCHASE_IS_CANCELLED",
+        { status: existingStatus.status }
       );
     }
   }
@@ -367,6 +401,7 @@ export async function updatePurchase(
   });
 
   invalidateTenantMetrics(organizationId, "purchases");
+
   return updated;
 }
 
@@ -403,7 +438,7 @@ export async function deletePurchase(
       );
     }
 
-    if (existing.status !== "Cancelled") {
+    if (!isCancelledStatus(existing.status)) {
       for (const item of existing.purchaseItems) {
         const inventory = await tx.inventory.findFirst({
           where: { productId: item.productId, organizationId },
@@ -411,6 +446,7 @@ export async function deletePurchase(
         });
 
         const available = inventory?.quantityOnHand ?? 0;
+
         if (available < item.quantity) {
           throw conflict(
             "There is no longer enough stock on hand to reverse this purchase, so it cannot be deleted",
@@ -431,6 +467,9 @@ export async function deletePurchase(
           movementType: "OUT",
           reason: `Reversal of purchase ${existing.purchaseCode}`,
           reference: existing.purchaseCode,
+          batch: item.batchNumber
+            ? { reverseReceipt: { batchNumber: item.batchNumber } }
+            : undefined,
           refusal: (available) =>
             conflict(
               "There is no longer enough stock on hand to reverse this purchase, so it cannot be deleted",
@@ -438,19 +477,6 @@ export async function deletePurchase(
               { productId: item.productId, available, requested: item.quantity }
             ),
         });
-
-        if (item.batchNumber) {
-          await tx.stockBatch.updateMany({
-            where: {
-              productId: item.productId,
-              batchNumber: item.batchNumber,
-              organizationId,
-            },
-            data: {
-              quantityRemaining: { decrement: item.quantity },
-            },
-          });
-        }
       }
     }
 
@@ -461,5 +487,6 @@ export async function deletePurchase(
   });
 
   invalidateTenantMetrics(organizationId, "purchases");
+
   return result;
 }

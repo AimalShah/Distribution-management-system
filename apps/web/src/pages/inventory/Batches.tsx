@@ -131,6 +131,7 @@ export function Batches() {
     () => batches.filter((b) => (b.quantityRemaining ?? 0) > 0).length,
     [batches]
   );
+
   const expiringSoonLots = useMemo(
     () =>
       batches.filter(
@@ -141,6 +142,7 @@ export function Batches() {
       ).length,
     [batches]
   );
+
   const pastDueLots = useMemo(
     () =>
       batches.filter(

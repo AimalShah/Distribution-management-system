@@ -46,10 +46,15 @@ import {
 } from "../support/harness";
 
 let t!: Tenant;
+
 type Call = <F extends "get" | "post" | "put" | "patch" | "delete">(m: string, p: string, b?: unknown) => Promise<any>;
+
 let post!: Call;
+
 let postRes!: (p: string, b?: unknown) => Promise<any>;
+
 let del!: (p: string, b?: unknown) => Promise<any>;
+
 let getRes!: (p: string) => Promise<any>;
 
 const warpSale = (saleId: string, saleDate: Date) =>
@@ -144,6 +149,7 @@ describe("sale returns — stock effects", () => {
     const returnRows = (await ledgerRows(t, product.id)).filter((r: any) => r.reference === ret.returnCode);
     expect(returnRows.length).toBeGreaterThan(0);
     expect(returnRows[0].movementType).toBe("RETURN");
+
     for (const r of returnRows) expect(delta(r)).toBe(2);
   });
 
@@ -209,6 +215,7 @@ describe("sale returns — stock effects", () => {
     });
 
     expect(res.status).toBe(409);
+
     if (res.body?.code !== "RETURN_EXCEEDS_DOCUMENT") {
       throw new Error(`expected RETURN_EXCEEDS_DOCUMENT, got ${JSON.stringify(res.body)}`);
     }
@@ -218,12 +225,14 @@ describe("sale returns — stock effects", () => {
 describe("sale returns — money effects (server-derived, P0-6 parity)", () => {
   it("derives unitPrice, proportional tax and proportional discount from the invoice — forged figures are ignored", async () => {
     const [product] = t.products;
+
     // 5 × 25 = 125, tax 10% = 12.5, discount 20 → total 117.5
     const sale = await createSale(t, {
       customerId: t.customer.id,
       items: [{ productId: product.id, quantity: 5, unitPrice: 25, taxPercent: 10 }],
       discount: 20,
     });
+
     const detail = await saleDetail(t, sale.id);
     expectMoney(detail.totalAmount ?? detail.sale?.totalAmount, 117.5);
 
@@ -261,6 +270,7 @@ describe("sale returns — money effects (server-derived, P0-6 parity)", () => {
       items: [{ productId: product.id, quantity: 5, unitPrice: 25, taxPercent: 10 }],
       discount: 20,
     });
+
     const balance1 = await customerBalance(t, t.customer.id);
     expectMoney(balance1 - balance0, 117.5);
 
@@ -276,9 +286,10 @@ describe("sale returns — money effects (server-derived, P0-6 parity)", () => {
     expectMoney(balance1 - balance2, 47);
   });
 
-  it("a fully-paid invoice returned in full settles to a zero balance, never negative", async () => {
+  it("a fully-paid invoice returned in full carries a negative customer credit balance", async () => {
     const [product] = t.products;
     const customer = await createIsolatedCustomer(t, "PaidFull");
+
     const sale = await createSale(t, {
       customerId: customer.id,
       items: [{ productId: product.id, quantity: 5, unitPrice: 25, taxPercent: 10 }],
@@ -294,18 +305,19 @@ describe("sale returns — money effects (server-derived, P0-6 parity)", () => {
       items: [{ productId: product.id, quantity: 5, unitPrice: 3, taxAmount: 3, discount: 3 }],
     });
 
-    // invoice 117.5 − credits 117.5 − payments 117.5 = 0. The customer's cash
-    // became store credit (ADR 0006), not a cash refund.
-    expectMoney(await customerBalance(t, customer.id), 0);
+    // invoice 117.5 − credits 117.5 − payments 117.5 = -117.5 (customer credit).
+    expectMoney(await customerBalance(t, customer.id), -117.5);
   });
 
   it("unallocated store credit exactly covers the returned credits and refuses to over-spend it", async () => {
     const [product] = t.products;
     const customer = await createIsolatedCustomer(t, "StoreCredit");
+
     const sale = await createSale(t, {
       customerId: customer.id,
       items: [{ productId: product.id, quantity: 4, unitPrice: 25, taxPercent: 10 }],
     });
+
     // credit for a full return: 4×25 + tax 10% − discount 0
     const credit = round2(4 * 25 * 1.1);
     expectMoney(credit, 110);
@@ -326,6 +338,7 @@ describe("sale returns — money effects (server-derived, P0-6 parity)", () => {
       amount: 0.01,
       method: "Store Credit",
     });
+
     expect(res.status).toBe(409);
     expect(res.body?.code).toBe("INSUFFICIENT_STORE_CREDIT");
   });
@@ -343,6 +356,7 @@ describe("sale returns — validity gates", () => {
       returnCode: unique("RET-CXL"),
       items: [{ productId: product.id, quantity: 1 }],
     });
+
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect([409, 400, 422]).toContain(res.status);
   });
@@ -358,7 +372,9 @@ describe("sale returns — validity gates", () => {
       returnCode: unique("RET-DEL"),
       items: [{ productId: product.id, quantity: 1 }],
     });
+
     expect(res.status).toBe(400);
+
     if (res.body?.code !== "SALE_NOT_IN_ORGANIZATION") {
       throw new Error(`expected SALE_NOT_IN_ORGANIZATION, got ${JSON.stringify(res.body)}`);
     }
@@ -376,6 +392,7 @@ describe("sale returns — validity gates", () => {
       returnCode: unique("RET-WINDOW"),
       items: [{ productId: product.id, quantity: 1 }],
     });
+
     expect(res.status).toBe(409);
     expect(res.body?.code).toBe("RETURN_WINDOW_EXPIRED");
   });
@@ -390,6 +407,7 @@ describe("sale returns — validity gates", () => {
       returnCode: unique("RET-XTENANT"),
       items: [{ productId: other.id, quantity: 1 }],
     });
+
     expect(res.status).toBe(400);
     expect(res.body?.code).toBe("PRODUCT_NOT_IN_ORGANIZATION");
 
@@ -397,6 +415,7 @@ describe("sale returns — validity gates", () => {
     const otherStock = await prisma.inventory.findFirst({
       where: { productId: other.id, organizationId: t.other.organizationId },
     });
+
     expect(otherStock?.quantityOnHand ?? 0).toBe(0);
   });
 });
@@ -444,6 +463,7 @@ describe("sale returns — idempotency and concurrency", () => {
     const statuses = race.map((r) => {
       if (r.status === "fulfilled") return 201;
       const error = r.reason as ApiError;
+
       return error?.status ?? 500;
     });
 
@@ -456,6 +476,7 @@ describe("sale returns — idempotency and concurrency", () => {
       where: { return: { saleId: sale.id, organizationId: t.organizationId } },
       _sum: { quantity: true },
     });
+
     expect(returned._sum.quantity ?? 0).toBeLessThanOrEqual(2);
   });
 });
@@ -478,6 +499,7 @@ describe("purchase returns — stock and gate effects", () => {
     const rows = (await ledgerRows(t, product.id)).filter((r: any) => r.reference === ret.returnCode);
     expect(rows.length).toBeGreaterThan(0);
     expect(rows[0].movementType).toBe("OUT");
+
     for (const r of rows) expect(delta(r)).toBe(-3);
   });
 
@@ -514,6 +536,7 @@ describe("purchase returns — stock and gate effects", () => {
       returnCode: unique("RET-NEG"),
       items: [{ productId: fresh.id, quantity: 2 }],
     });
+
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.body?.code).toBe("INSUFFICIENT_STOCK");
   });
@@ -526,6 +549,7 @@ describe("purchase returns — stock and gate effects", () => {
       returnType: "DAMAGED",
       items: [{ productId: product.id, quantity: 1 }],
     });
+
     expect((await inventoryRow(t, product.id)).quantityOnHand).toBe(onHand - 1);
 
     expect(

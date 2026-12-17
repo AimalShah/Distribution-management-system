@@ -1,7 +1,8 @@
 import prisma from "@dms/db";
 import type { Prisma } from "@dms/db";
-import type { BatchListQuery, StockBatchCreateInput } from "@dms/shared";
+import { toMoneyNumber, type BatchListQuery, type StockBatchCreateInput } from "@dms/shared";
 import { badRequest, notFound } from "../http/errors";
+import { applyStockMovement } from "./stock-movement";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -170,41 +171,49 @@ export async function getExpiringSoonBatches(
 
 export async function createStockBatch(
   organizationId: string,
-  input: StockBatchCreateInput
+  input: StockBatchCreateInput,
+  userId = "system"
 ) {
-  const product = await prisma.product.findFirst({
-    where: { id: input.productId, organizationId },
-  });
+  return prisma.$transaction(async (tx) => {
+    const product = await tx.product.findFirst({
+      where: { id: input.productId, organizationId },
+    });
 
-  if (!product) {
-    throw badRequest("Product does not exist in this organization", "PRODUCT_NOT_FOUND");
-  }
+    if (!product) {
+      throw badRequest("Product does not exist in this organization", "PRODUCT_NOT_FOUND");
+    }
 
-  return prisma.stockBatch.upsert({
-    where: {
-      productId_batchNumber_organizationId: {
-        productId: input.productId,
-        batchNumber: input.batchNumber,
-        organizationId,
-      },
-    },
-    update: {
-      quantityRemaining: { increment: input.quantity },
-      quantityReceived: { increment: input.quantity },
-      unitCost: input.unitCost ?? product.unitCost,
-      expiryDate: input.expiryDate ?? undefined,
-    },
-    create: {
-      productId: input.productId,
+    await applyStockMovement({
+      tx,
       organizationId,
-      batchNumber: input.batchNumber,
-      expiryDate: input.expiryDate ?? null,
-      quantityReceived: input.quantity,
-      quantityRemaining: input.quantity,
-      unitCost: input.unitCost ?? product.unitCost,
-    },
-    include: {
-      product: true,
-    },
+      userId,
+      productId: input.productId,
+      direction: "in",
+      quantity: input.quantity,
+      movementType: "IN",
+      reason: `Stock batch ${input.batchNumber} received`,
+      reference: input.batchNumber,
+      opening: { reorderLevel: 10 },
+      batch: {
+        receipt: {
+          batchNumber: input.batchNumber,
+          expiryDate: input.expiryDate ?? null,
+          unitCost: toMoneyNumber(input.unitCost ?? product.unitCost),
+        },
+      },
+    });
+
+    return tx.stockBatch.findUniqueOrThrow({
+      where: {
+        productId_batchNumber_organizationId: {
+          productId: input.productId,
+          batchNumber: input.batchNumber,
+          organizationId,
+        },
+      },
+      include: {
+        product: true,
+      },
+    });
   });
 }

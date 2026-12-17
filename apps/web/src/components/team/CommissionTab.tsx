@@ -59,6 +59,7 @@ export function CommissionTab({
     const list = members.filter(
       (m) => m.role?.toLowerCase().includes("sales") || m.role === "member"
     );
+
     return list.length > 0 ? list : members;
   }, [members]);
 
@@ -87,8 +88,11 @@ export function CommissionTab({
   const queryString = useMemo(() => {
     if (!selectedId) return null;
     const params = new URLSearchParams({ salesmanId: selectedId });
+
     if (startDate) params.set("startDate", startDate);
+
     if (endDate) params.set("endDate", endDate);
+
     return params.toString();
   }, [selectedId, startDate, endDate]);
 
@@ -330,6 +334,7 @@ export function CommissionTab({
                 sales.map((sale: any) => {
                   const salePacks = sale.packs ?? 0;
                   const saleCommission = salePacks * rate;
+
                   return (
                     <TableRow key={sale.id} className="text-xs">
                       <TableCell className="font-mono font-medium text-primary">

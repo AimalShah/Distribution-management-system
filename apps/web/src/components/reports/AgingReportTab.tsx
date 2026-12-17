@@ -2,10 +2,12 @@ import { useMemo } from "react";
 import useSWR from "swr";
 import { AlertCircle, Clock, DollarSign, AlertTriangle } from "lucide-react";
 import { fetcher } from "../../lib/api";
+import { exportToCsv, type CsvRow } from "../../lib/csv";
 import { LoadErrorState } from "../list/LoadErrorState";
 import { formatDate, formatMoney } from "../../lib/format";
 import {
   KpiCardGrid,
+  ReportExportBar,
   ReportSectionCard,
   ReportTabsSkeleton,
 } from "./ReportPrimitives";
@@ -139,10 +141,41 @@ export function AgingReportTab({ queryString }: AgingReportTabProps) {
 
   const byCustomer = data?.byCustomer ?? [];
   const invoices = data?.invoices ?? [];
+  const hasExportableData = invoices.length > 0 || byCustomer.length > 0;
+
+  const handleExportCsv = () => {
+    const rows: CsvRow[] =
+      invoices.length > 0
+        ? invoices.map((inv) => ({
+            Invoice: inv.saleCode,
+            Customer: inv.customerName,
+            CustomerCode: inv.customerCode ?? "",
+            SaleDate: inv.saleDate,
+            DueDate: inv.dueDate ?? "",
+            Bucket: inv.bucket,
+            DaysOverdue: inv.daysOverdue,
+            TotalAmount: inv.totalAmount,
+            AmountPaid: inv.amountPaid,
+            BalanceDue: inv.balance,
+          }))
+        : byCustomer.map((cust) => ({
+            Customer: cust.customerName,
+            CustomerCode: cust.customerCode ?? "",
+            Current: cust.current,
+            "0-30 Days": cust.buckets["0-30"],
+            "31-60 Days": cust.buckets["31-60"],
+            "61-90 Days": cust.buckets["61-90"],
+            "90+ Days": cust.buckets["90+"],
+            TotalOutstanding: cust.totalOutstanding,
+          }));
+
+    exportToCsv("aging-report.csv", rows);
+  };
 
   return (
     <div className="space-y-6">
       {error ? <LoadErrorState error={error} onRetry={() => void mutate()} compact /> : null}
+      <ReportExportBar onExport={handleExportCsv} disabled={!hasExportableData} />
       {/* KPI Cards */}
       <KpiCardGrid cards={cards} />
 

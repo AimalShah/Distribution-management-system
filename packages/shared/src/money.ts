@@ -35,6 +35,7 @@ export function paiseToDecimal(value: bigint): string {
 /** Convert Prisma Decimal instances to the application's numeric JSON contract. */
 export function normalizeDecimalValues(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalizeDecimalValues);
+
   if (value === null || typeof value !== "object" || value instanceof Date) return value;
 
   // SAFETY: Prisma's minified runtime exports Decimal with a minified constructor name.
@@ -84,6 +85,7 @@ function decimalToScaledInteger(value: DecimalInput, decimalPlaces: number): big
     }
   } else if (exponent < 0) {
     const shift = -exponent;
+
     if (whole.length <= shift) {
       fraction = "0".repeat(shift - whole.length) + whole + fraction;
       whole = "0";
@@ -101,6 +103,7 @@ function decimalToScaledInteger(value: DecimalInput, decimalPlaces: number): big
   const nextDigit = fraction.length > decimalPlaces ? Number(fraction[decimalPlaces]) : 0;
 
   let result = BigInt(whole + keptFraction);
+
   if (nextDigit >= 5) {
     result += 1n;
   }

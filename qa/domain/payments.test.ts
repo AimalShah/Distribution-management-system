@@ -120,7 +120,9 @@ const ledger = async (customerId: string, query = "") => {
 };
 
 const cancel = (saleId: string) => raw("post", `/sales/${saleId}/cancel`);
+
 const deleteSale = (saleId: string) => raw("delete", `/sales/${saleId}`);
+
 const correctPayment = async (paymentId: string) => {
   const res = await raw("delete", `/payments/${paymentId}`);
 
@@ -215,6 +217,7 @@ describe("payments — gates on the named invoice", () => {
   it("an invoice from another organization is refused", async () => {
     const otherCaller: Caller = { organizationId: t.other.organizationId, userId: t.other.userId };
     await seedStock(otherCaller, t.other.products[0], 10);
+
     const otherSale = await createSale(otherCaller, {
       customerId: t.other.customer.id,
       items: [{ productId: t.other.products[0].id, quantity: 1 }],
@@ -367,6 +370,7 @@ describe("payments — the store-credit pool", () => {
     const { p, customer } = await returnCredit55("frees");
 
     const firstSale = await createSale(t, { customerId: customer.id, items: [{ productId: p.id, quantity: 3 }] });
+
     const payment = await paidPayment({
       customerId: customer.id,
       saleId: firstSale.id,
@@ -482,6 +486,7 @@ describe("payments — corrections", () => {
     const first = await expectOk(
       raw("post", "/payments", { customerId: customer.id, saleId: sale.id, amount: total, method: "Cash" })
     );
+
     expect(first.body.paymentCode).toMatch(/^PMT-\d{5}$/);
 
     const dup = await raw("post", "/payments", { customerId: customer.id, saleId: sale.id, amount: total, method: "Cash" });
@@ -496,7 +501,7 @@ describe("payments — corrections", () => {
 });
 
 describe("payments — the customer ledger reconciles against the rows", () => {
-  it("closing balance = max(0, invoices − credits − payments) at every stage, including the credit-overflow floor", async () => {
+  it("closing balance = invoices − credits − payments at every stage, carrying forward negative credit", async () => {
     const p = await newProduct("led-stages");
     await stock(p.id);
     const customer = await createIsolatedCustomer(t, "stages");
@@ -514,9 +519,8 @@ describe("payments — the customer ledger reconciles against the rows", () => {
     expectMoney(afterHalf.totals.payments, 68.75);
     expectMoney(afterHalf.totals.closingBalance, 68.75);
 
-    // Full return: a 137.5 credit against a 68.75 balance. The raw totals
-    // carry the whole credit; the balance floors at 0 − the overflow is
-    // unspent store credit, not a negative trade balance (ADR 0006).
+    // Full return: a 137.5 credit against a 68.75 balance carries forward as
+    // -68.75 (negative = customer credit).
     await createReturn(t, {
       returnType: "SALE",
       saleId: sale.id,
@@ -526,12 +530,7 @@ describe("payments — the customer ledger reconciles against the rows", () => {
 
     const afterReturn = await ledger(customer.id);
     expectMoney(afterReturn.totals.credits, 137.5);
-    expectMoney(afterReturn.totals.closingBalance, 0);
-
-    // The running column never goes negative on the way either.
-    for (const entry of afterReturn.entries) {
-      expect(entry.balance).toBeGreaterThanOrEqual(0);
-    }
+    expectMoney(afterReturn.totals.closingBalance, -68.75);
   });
 
   it("a mid-window statement: the opening balance is the floored pre-window truth and excludes past rows from the window", async () => {

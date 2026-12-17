@@ -23,8 +23,6 @@ export function AppShell() {
   useSWR("/dashboard/stats", (url) => api.get(url));
   const { data: lowStockApiData } = useSWR("/inventory/low-stock?page=1&pageSize=5", (url) => api.get(url));
 
-  const [sales] = useState<any[]>([]);
-  const [lowStock] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>(initialNotifications);
 
   useEffect(() => {
@@ -123,8 +121,6 @@ export function AppShell() {
           notifications={notifications}
           onMarkNotificationsRead={handleMarkNotificationsRead}
           unreadCount={unreadCount}
-          sales={sales}
-          lowStock={lowStock}
           onShowToast={showToast}
         />
 
@@ -132,8 +128,6 @@ export function AppShell() {
         <main className="flex-1 p-5 md:p-8 max-w-[1280px] w-full mx-auto">
           <Outlet
             context={{
-              sales,
-              lowStock,
               showToast,
             }}
           />

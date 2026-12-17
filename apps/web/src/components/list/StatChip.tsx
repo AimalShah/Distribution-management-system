@@ -30,8 +30,11 @@ const accentStyles = {
 
 const mapAccent = (accent: StatChipProps["accent"]): keyof typeof accentStyles => {
   if (accent === "green" || accent === "emerald") return "emerald";
+
   if (accent === "amber") return "amber";
+
   if (accent === "red" || accent === "rose") return "rose";
+
   return "blue";
 };
 

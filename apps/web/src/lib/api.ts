@@ -45,6 +45,7 @@ export function openDocument(endpoint: string): void {
  */
 export function printDocument(endpoint: string): void {
   const sep = endpoint.includes("?") ? "&" : "?";
+
   const printEndpoint = endpoint.includes("autoprint=")
     ? endpoint
     : `${endpoint}${sep}autoprint=1`;

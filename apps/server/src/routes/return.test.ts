@@ -666,7 +666,7 @@ describe("POST /api/returns that takes stock off hand", () => {
       .send(purchaseReturn());
 
     expect(models.purchase.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "pur_1", organizationId: ORG } })
+      expect.objectContaining({ where: { id: "pur_1", organizationId: ORG, deletedAt: null } })
     );
     expect(models.return.findMany).toHaveBeenCalledWith(
       expect.objectContaining({

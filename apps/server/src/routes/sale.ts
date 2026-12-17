@@ -111,10 +111,12 @@ saleRouter.get(
 
     if (req.query.format === "thermal" || req.query.format === "receipt") {
       const width = req.query.width === "58" ? "58" : "80";
+
       const html = renderSaleReceiptHtml(
         normalizeDecimalValues(await withCompany(sale, req.auth.organizationId)) as SaleInvoiceRenderData,
         { autoPrint, width }
       );
+
       return res.type("html").send(html);
     }
 
@@ -262,7 +264,7 @@ saleRouter.post(
 saleRouter.post(
   "/:id/cancel",
   asyncHandler(async (req, res) => {
-    const cancelled = await cancelSale(req.params.id, req.auth.organizationId);
+    const cancelled = await cancelSale(req.params.id, req.auth.organizationId, req.auth.userId);
     res.json(cancelled);
   })
 );

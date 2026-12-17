@@ -11,11 +11,13 @@ import {
   YAxis,
 } from "recharts";
 import { fetcher } from "../../lib/api";
+import { exportToCsv, type CsvRow } from "../../lib/csv";
 import { LoadErrorState } from "../list/LoadErrorState";
 import { formatDate, formatDay, formatMoney } from "../../lib/format";
 import {
   KpiCardGrid,
   ReportBreakdownList,
+  ReportExportBar,
   ReportSectionCard,
   ReportTabsSkeleton,
 } from "./ReportPrimitives";
@@ -83,9 +85,55 @@ export function PurchaseReportTab({ queryString }: PurchaseReportTabProps) {
     return <LoadErrorState error={error} onRetry={() => void mutate()} />;
   }
 
+  const hasExportableData =
+    Boolean(basic) || dailyTotals.length > 0 || suppliers.length > 0 || products.length > 0;
+
+  const handleExportCsv = () => {
+    const rows: CsvRow[] = [];
+
+    for (const day of dailyTotals) {
+      rows.push({
+        Section: "Daily Purchases",
+        Name: day.date,
+        Quantity: "",
+        Amount: day.total ?? 0,
+      });
+    }
+
+    for (const supp of suppliers) {
+      rows.push({
+        Section: "Spend by Supplier",
+        Name: supp.companyName,
+        Quantity: supp.orders ?? 0,
+        Amount: supp.totalAmount ?? 0,
+      });
+    }
+
+    for (const prod of products) {
+      rows.push({
+        Section: "Purchases by Product",
+        Name: prod.name,
+        Quantity: prod.quantity ?? 0,
+        Amount: prod.totalCost ?? 0,
+      });
+    }
+
+    if (rows.length === 0 && basic) {
+      rows.push({
+        Section: "Summary",
+        Name: "Total Purchases",
+        Quantity: basic.totalOrders ?? 0,
+        Amount: basic.totalPurchaseAmount ?? 0,
+      });
+    }
+
+    exportToCsv("purchase-report.csv", rows);
+  };
+
   return (
     <div className="space-y-6">
       {error ? <LoadErrorState error={error} onRetry={() => void mutate()} compact /> : null}
+      <ReportExportBar onExport={handleExportCsv} disabled={!hasExportableData} />
       {/* KPI Cards */}
       <KpiCardGrid cards={cards} />
 

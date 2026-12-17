@@ -5,7 +5,7 @@ type TransactionTx = Omit<
   "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends"
 >;
 
-type DocumentType = "sale" | "purchase" | "return" | "payment";
+type DocumentType = "sale" | "purchase" | "return" | "payment" | "supplier_payment";
 
 export async function nextDocumentCode(
   tx: TransactionTx,
@@ -27,6 +27,7 @@ export async function nextDocumentCode(
     purchase: "PO",
     return: "RET",
     payment: "PMT",
+    supplier_payment: "SPMT",
   }[documentType];
 
   return `${prefix}-${String(sequence.lastNumber).padStart(5, "0")}`;

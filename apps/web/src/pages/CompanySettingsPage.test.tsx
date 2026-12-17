@@ -38,6 +38,7 @@ beforeEach(() => {
     if (path === "/organizations") {
       return Promise.resolve(storedOrganizations);
     }
+
     return Promise.resolve(storedSettings);
   });
   apiPut.mockResolvedValue(storedSettings);
@@ -173,6 +174,7 @@ describe("CompanySettingsPage (issue #39)", () => {
           { id: "org_2", name: "Beta Distribution", slug: "beta-dist", gstin: null },
         ]);
       }
+
       return Promise.resolve(storedSettings);
     });
 
@@ -194,6 +196,7 @@ describe("CompanySettingsPage (issue #39)", () => {
           { id: "org_2", name: "Beta Distribution", slug: "beta-dist" },
         ]);
       }
+
       return Promise.resolve(storedSettings);
     });
 

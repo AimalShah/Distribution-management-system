@@ -39,6 +39,12 @@ const session = (
 const buildApp = (): Express => {
   const app = express();
   app.get("/strict", sessionAuthContext(auth), (req, res) => res.json(req.auth));
+  app.get("/api/sales", sessionAuthContext(auth), (req, res) => res.json(req.auth));
+  app.get("/api/sales/:id/pdf", sessionAuthContext(auth), (req, res) => res.json(req.auth));
+  app.post("/api/sales/:id/pdf", sessionAuthContext(auth), (req, res) => res.json(req.auth));
+  app.get("/api/customers/:id/statement/html", sessionAuthContext(auth), (req, res) =>
+    res.json(req.auth)
+  );
   app.get("/bootstrap", sessionBootstrapAuthContext(auth), (req, res) => res.json(req.auth));
   app.get("/open", sessionBootstrapOpenAuthContext(auth), (req, res) => res.json(req.auth));
   app.use(errorHandler);
@@ -75,14 +81,54 @@ describe("sessionAuthContext", () => {
     expect(memberModel.findUnique).not.toHaveBeenCalled();
   });
 
-  it("passes Bearer token from query parameter if Authorization header is omitted", async () => {
-    const res = await request(app).get("/strict?token=sample_query_token");
+  it("passes Bearer token from ?token= on allowed GET document endpoints", async () => {
+    const pdfRes = await request(app).get("/api/sales/sal_1/pdf?token=doc_query_token");
 
-    expect(res.status).toBe(200);
+    expect(pdfRes.status).toBe(200);
     expect(getSession).toHaveBeenCalled();
-    // SAFETY: fromNodeHeaders returns a standard Web Headers instance.
-    const passedHeaders = getSession.mock.calls[0][0].headers as Headers;
-    expect(passedHeaders.get("authorization")).toBe("Bearer sample_query_token");
+    const passedPdfHeaders = getSession.mock.calls[0][0].headers as Headers;
+    expect(passedPdfHeaders.get("authorization")).toBe("Bearer doc_query_token");
+
+    vi.clearAllMocks();
+    getSession.mockResolvedValue(session());
+    memberModel.findUnique.mockResolvedValue({ id: "mem_1" });
+
+    const htmlRes = await request(app).get(
+      "/api/customers/cust_1/statement/html?token=stmt_token"
+    );
+
+    expect(htmlRes.status).toBe(200);
+    const passedHtmlHeaders = getSession.mock.calls[0][0].headers as Headers;
+    expect(passedHtmlHeaders.get("authorization")).toBe("Bearer stmt_token");
+  });
+
+  it("ignores ?token= and ?auth_token= on non-document endpoints and mutations", async () => {
+    await request(app).get("/strict?token=leaked_token");
+    const strictHeaders = getSession.mock.calls[0][0].headers as Headers;
+    expect(strictHeaders.get("authorization")).toBeNull();
+
+    vi.clearAllMocks();
+    getSession.mockResolvedValue(session());
+    memberModel.findUnique.mockResolvedValue({ id: "mem_1" });
+
+    await request(app).get("/api/sales?auth_token=leaked_token");
+    const apiHeaders = getSession.mock.calls[0][0].headers as Headers;
+    expect(apiHeaders.get("authorization")).toBeNull();
+
+    vi.clearAllMocks();
+    getSession.mockResolvedValue(session());
+    memberModel.findUnique.mockResolvedValue({ id: "mem_1" });
+
+    await request(app).post("/api/sales/sal_1/pdf?token=leaked_token");
+    const postHeaders = getSession.mock.calls[0][0].headers as Headers;
+    expect(postHeaders.get("authorization")).toBeNull();
+
+    vi.clearAllMocks();
+    getSession.mockResolvedValue(session(null));
+
+    await request(app).get("/bootstrap?token=leaked_token");
+    const bootstrapHeaders = getSession.mock.calls[0][0].headers as Headers;
+    expect(bootstrapHeaders.get("authorization")).toBeNull();
   });
 
   it("answers 400 when the session has no active organization", async () => {

@@ -146,6 +146,7 @@ export function OnboardingPage({ onComplete }: OnboardingProps) {
   const selectOrganization = async (organizationId: string) => {
     if (selectingOrgId) return;
     setSelectingOrgId(organizationId);
+
     try {
       await api.post("/organizations/set-active", { organizationId });
       invalidateEverything();

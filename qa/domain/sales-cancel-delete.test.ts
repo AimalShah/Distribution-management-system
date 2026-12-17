@@ -102,8 +102,11 @@ const stock = async (productId: string, quantityOnHand = 100) =>
 const totalOf = (quantity: number): number => round2(quantity * 25 * 1.1);
 
 const cancel = (saleId: string) => raw("post", `/sales/${saleId}/cancel`);
+
 const uncancel = (saleId: string) => raw("post", `/sales/${saleId}/uncancel`);
+
 const del = (saleId: string) => raw("delete", `/sales/${saleId}`);
+
 const restore = (saleId: string) => raw("post", `/sales/${saleId}/restore`);
 
 const pay = (draft: { customerId: string; saleId?: string; amount: number; method?: string }) =>
@@ -198,6 +201,7 @@ describe("sales cancel — guard gates", () => {
 
     // Add a payment and a return
     const payment = await paidPayment({ customerId: customer.id, saleId: sale.id, amount: total });
+
     const ret = await createReturn(t, {
       returnType: "SALE",
       saleId: sale.id,
@@ -308,6 +312,7 @@ describe("sales cancel — money properties", () => {
         items: [{ productId: p.id, quantity: 1, unitPrice: 25, taxPercent: 10 }],
       })
     );
+
     const saleId = saleRes.body.id;
 
     expect((await saleDetail(t, saleId)).status).toBe("Pending");
@@ -396,6 +401,7 @@ describe("sales delete — guard gates", () => {
     const sale = await createSale(t, { customerId: customer.id, items: [{ productId: p.id, quantity: 3 }] });
 
     const payment = await paidPayment({ customerId: customer.id, saleId: sale.id, amount: 10 });
+
     const ret = await createReturn(t, {
       returnType: "SALE",
       saleId: sale.id,

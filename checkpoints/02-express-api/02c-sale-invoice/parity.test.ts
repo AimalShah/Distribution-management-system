@@ -234,12 +234,15 @@ describe.skipIf(!hasDatabase)("Checkpoint 2c — Sale / Invoice API", () => {
     const first = await post(
       form({ saleCode: code, items: [{ productId: occupier.id, quantity: 1, unitPrice: 10 }] })
     );
+
     expect(first.status).toBe(201);
 
     const salesWithCode = await prisma.sale.count({ where: { saleCode: code } });
+
     const qty = (
       await prisma.inventory.findUniqueOrThrow({ where: { productId: product.id } })
     ).quantityOnHand;
+
     const logs = await prisma.inventoryLog.count({ where: { productId: product.id } });
 
     const res = await post(

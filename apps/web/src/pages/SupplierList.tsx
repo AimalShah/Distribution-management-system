@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import useSWR from "swr";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
+  BookOpen,
   Building2,
   CheckCircle2,
   Edit,
@@ -92,11 +93,13 @@ export default function SupplierList() {
         async () => {
           await api.delete(`/suppliers/${target.id}`);
           invalidateDomains("suppliers");
+
           return data;
         },
         {
           optimisticData: (current: any) => {
             if (!current?.data) return current;
+
             return {
               ...current,
               data: current.data.filter((s: SupplierRow) => s.id !== target.id),
@@ -185,6 +188,14 @@ export default function SupplierList() {
 
           return (
             <div className="flex items-center gap-1">
+              <Link
+                to={`/suppliers/${supplier.id}/ledger`}
+                className="inline-flex items-center justify-center size-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label={`Open statement for ${supplier.companyName}`}
+                title="Ledger / Statement"
+              >
+                <BookOpen className="size-3.5 text-primary" />
+              </Link>
               <Button
                 variant="ghost"
                 size="icon"

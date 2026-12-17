@@ -113,6 +113,7 @@ describe.skipIf(!hasDatabase)("Checkpoint 2b — Purchase API", () => {
     // the status code. A response with rows still present would be the bug this
     // checkpoint is about, and only a real database can tell the difference.
     const code = unique("PO");
+
     const product = await prisma.product.create({
       data: {
         productCode: unique("SKU"),

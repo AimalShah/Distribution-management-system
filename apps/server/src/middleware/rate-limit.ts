@@ -17,12 +17,16 @@ import type { Request, Response } from "express";
  */
 
 /** Envelope that matches `http/error-handler`'s failure shape. */
-const rateLimited = (_req: Request, res: Response) => {
+const createRateLimitHandler = (message: string) => (_req: Request, res: Response) => {
   res.status(429).json({
-    error: "Too many requests against the auth surface. Slow down and try again shortly.",
+    error: message,
     code: "RATE_LIMITED",
   });
 };
+
+const rateLimited = createRateLimitHandler(
+  "Too many requests against the auth surface. Slow down and try again shortly."
+);
 
 /**
  * The wide limiter covering every better-auth endpoint: sign-ups, verification
@@ -56,4 +60,30 @@ export const credentialEntryLimiter: RateLimitRequestHandler = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   handler: rateLimited,
+});
+
+/**
+ * General API rate limiter across authenticated `/api/*` routes.
+ */
+export const apiLimiter: RateLimitRequestHandler = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  handler: createRateLimitHandler(
+    "Too many API requests. Slow down and try again shortly."
+  ),
+});
+
+/**
+ * Stricter rate limiter for headless-browser PDF generation endpoints.
+ */
+export const pdfLimiter: RateLimitRequestHandler = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  handler: createRateLimitHandler(
+    "Too many PDF generation requests. Slow down and try again shortly."
+  ),
 });

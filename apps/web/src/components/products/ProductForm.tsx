@@ -255,9 +255,11 @@ export function ProductForm({ productId, initialData, isEditing = false }: Produ
       const finalUnitPrice = typeof values.retailPrice === "number" && !isNaN(values.retailPrice)
         ? Number(values.retailPrice)
         : Number(values.unitPrice || 0);
+
       const finalRetailPrice = typeof values.retailPrice === "number" && !isNaN(values.retailPrice)
         ? Number(values.retailPrice)
         : finalUnitPrice;
+
       const finalWholesalePrice = typeof values.wholesalePrice === "number" && !isNaN(values.wholesalePrice)
         ? Number(values.wholesalePrice)
         : finalUnitPrice;

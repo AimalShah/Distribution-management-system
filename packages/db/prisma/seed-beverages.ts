@@ -309,6 +309,7 @@ export async function seedBeverageProducts(targetOrgId?: string) {
 
   // Determine target organization
   let organizationId = targetOrgId;
+
   if (!organizationId) {
     const defaultOrg = await prisma.organization.findFirst({
       where: {
@@ -324,9 +325,11 @@ export async function seedBeverageProducts(targetOrgId?: string) {
       organizationId = defaultOrg.id;
     } else {
       const anyOrg = await prisma.organization.findFirst();
+
       if (!anyOrg) {
         throw new Error("No organization found. Please run db:seed:owner first.");
       }
+
       organizationId = anyOrg.id;
     }
   }
@@ -355,10 +358,12 @@ export async function seedBeverageProducts(targetOrgId?: string) {
       shortCode: "BEV",
     },
   });
+
   console.log(`✅ Category confirmed: ${category.name} (${category.id})`);
 
   // 2. Ensure Brands exist under Beverages category
   const brandMap = new Map<string, string>();
+
   const uniqueBrands = Array.from(
     new Set(BEVERAGE_PRODUCTS.map((p) => JSON.stringify({ name: p.brandName, code: p.brandCode })))
   ).map((s) => JSON.parse(s) as { name: string; code: string });
@@ -383,6 +388,7 @@ export async function seedBeverageProducts(targetOrgId?: string) {
         shortCode: b.code,
       },
     });
+
     brandMap.set(b.name, brand.id);
     console.log(`✅ Brand confirmed: ${brand.name} [${brand.shortCode}] (${brand.id})`);
   }
@@ -393,6 +399,7 @@ export async function seedBeverageProducts(targetOrgId?: string) {
 
   for (const item of BEVERAGE_PRODUCTS) {
     const brandId = brandMap.get(item.brandName);
+
     if (!brandId) throw new Error(`Missing brand id for ${item.brandName}`);
 
     const existing = await prisma.product.findUnique({
@@ -400,6 +407,7 @@ export async function seedBeverageProducts(targetOrgId?: string) {
     });
 
     let product;
+
     if (existing) {
       product = await prisma.product.update({
         where: { id: existing.id },

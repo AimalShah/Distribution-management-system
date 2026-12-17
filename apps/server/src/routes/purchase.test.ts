@@ -25,7 +25,7 @@ const { models, transaction } = vi.hoisted(() => {
       findFirstOrThrow: vi.fn(),
     },
     inventoryLog: { create: vi.fn() },
-    stockBatch: { upsert: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
+    stockBatch: { upsert: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
     return: { count: vi.fn() },
   };
 
@@ -137,6 +137,7 @@ beforeEach(() => {
   models.inventory.updateMany.mockResolvedValue({ count: 1 });
   models.inventory.findFirstOrThrow.mockResolvedValue({ id: "inv_1", quantityOnHand: 10 });
   models.inventoryLog.create.mockResolvedValue({ id: "log_1" });
+  models.stockBatch.findFirst.mockResolvedValue(null);
   models.stockBatch.findMany.mockResolvedValue([]);
   models.stockBatch.updateMany.mockResolvedValue({ count: 1 });
   models.return.count.mockResolvedValue(0);
@@ -379,7 +380,19 @@ describe("POST /api/purchases", () => {
     expect(arg.data.totalAmount).toBeCloseTo(47.8, 5);
     // The stored tax is the lines' own 4.8, not the body's 10.
     expect(arg.data.taxAmount).toBeCloseTo(4.8, 5);
-    expect(arg.data.purchaseItems.create[0].totalCost).toBe(50);
+    // Line totalCost includes itemDiscount (-2) and taxPercent (+10% of 48 = +4.8) = 52.8.
+    expect(arg.data.purchaseItems.create[0].totalCost).toBeCloseTo(52.8, 5);
+  });
+
+  it("does not move stock when creating a Cancelled purchase", async () => {
+    const res = await request(app)
+      .post("/api/purchases")
+      .set(auth())
+      .send({ ...validBody, status: "Cancelled" });
+
+    expect(res.status).toBe(201);
+    expect(models.inventory.upsert).not.toHaveBeenCalled();
+    expect(models.inventoryLog.create).not.toHaveBeenCalled();
   });
 
   it("refuses a discount that drives the total negative", async () => {
@@ -788,6 +801,48 @@ describe("DELETE /api/purchases/:id", () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("INSUFFICIENT_STOCK");
     expect(models.purchase.update).not.toHaveBeenCalled();
+  });
+
+  it("reverses a batch-tracked purchase's batch exactly once without double-deducting", async () => {
+    models.purchase.findFirst.mockResolvedValue(
+      purchaseFixture({
+        purchaseItems: [
+          {
+            id: "pi_1",
+            productId: "prod_1",
+            quantity: 10,
+            unitCost: 5,
+            totalCost: 50,
+            batchNumber: "BATCH-A",
+            expiryDate: null,
+            taxPercent: 0,
+            discount: 0,
+            product: { id: "prod_1", name: "Widget" },
+          },
+        ],
+      })
+    );
+    models.stockBatch.findFirst.mockResolvedValue({
+      id: "batch_1",
+      productId: "prod_1",
+      batchNumber: "BATCH-A",
+      organizationId: ORG,
+      quantityReceived: 10,
+      quantityRemaining: 10,
+    });
+
+    const res = await request(app).delete("/api/purchases/pur_1").set(auth());
+
+    expect(res.status).toBe(204);
+    expect(models.stockBatch.updateMany).toHaveBeenCalledTimes(1);
+    expect(models.stockBatch.updateMany).toHaveBeenCalledWith({
+      where: { id: "batch_1", quantityRemaining: { gte: 10 } },
+      data: {
+        quantityRemaining: { decrement: 10 },
+        quantityReceived: { decrement: 10 },
+      },
+    });
+    expect(models.stockBatch.findMany).not.toHaveBeenCalled();
   });
 });
 

@@ -24,7 +24,9 @@ vi.mock("../lib/mutation", () => ({
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => {};
+
   Element.prototype.releasePointerCapture = () => {};
+
   Element.prototype.scrollIntoView = () => {};
 });
 
@@ -56,6 +58,7 @@ describe("PaymentsPage — Flag G-3", () => {
           pageSize: 20,
         });
       }
+
       return Promise.resolve({ data: [] });
     });
     apiDelete.mockResolvedValue({ id: "pay-1", deletedAt: new Date().toISOString() });

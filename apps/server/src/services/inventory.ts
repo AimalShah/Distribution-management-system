@@ -271,6 +271,7 @@ export async function createInventory(
   });
 
   invalidateTenantMetrics(organizationId, "inventory");
+
   return result;
 }
 
@@ -337,6 +338,7 @@ export async function adjustInventory(
   });
 
   invalidateTenantMetrics(organizationId, "inventory");
+
   return result;
 }
 
@@ -355,6 +357,7 @@ export async function updateInventorySettings(
   });
 
   invalidateTenantMetrics(organizationId, "inventory");
+
   return result;
 }
 
@@ -386,6 +389,7 @@ export async function bulkImportInventory(
   // counts as a code.
   rows.forEach((row, idx) => {
     const rowNum = idx + 1;
+
     const parsedCode = inventoryBulkImportRowSchema.shape.productCode.safeParse(
       row.productCode
     );
@@ -502,9 +506,7 @@ export async function bulkImportInventory(
       });
 
       if (existing) {
-        const updateData: Prisma.InventoryUpdateInput = {
-          quantityOnHand: item.data.quantityOnHand,
-        };
+        const updateData: Prisma.InventoryUpdateInput = {};
 
         if (item.data.reorderLevel !== undefined) {
           updateData.reorderLevel = item.data.reorderLevel;
@@ -526,7 +528,9 @@ export async function bulkImportInventory(
           reference: `bulk-import-row-${item.rowNum}`,
         });
 
-        await tx.inventory.update({ where: { id: existing.id }, data: updateData });
+        if (Object.keys(updateData).length > 0) {
+          await tx.inventory.update({ where: { id: existing.id }, data: updateData });
+        }
 
         updated++;
       } else {
@@ -550,6 +554,7 @@ export async function bulkImportInventory(
             data: { maxStockLevel: item.data.maxStockLevel },
           });
         }
+
         created++;
       }
     }

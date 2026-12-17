@@ -23,7 +23,14 @@ settings; do not commit production values to `.env` files.
 | `EMAIL_FROM` | API | Sender address on the verified `am-enterprise.org` domain, for example `AM Enterprise <no-reply@am-enterprise.org>`. |
 | `DMS_TRUST_PROXY` | API | Set to the actual number of trusted proxy hops (`true` means one). Leave unset when the API is directly exposed. |
 | `PORT` | API host | Set this only if the host does not provide its listening port automatically. |
+| `PUPPETEER_EXECUTABLE_PATH` | API (optional) | Path to system Chrome/Chromium binary for server-side PDF generation (e.g. `/usr/bin/chromium`). |
+| `SENTRY_DSN` | API (optional) | Sentry DSN for server error tracking. Leave unset to disable Sentry. |
+| `SENTRY_ENVIRONMENT` | API (optional) | Sentry environment tag (defaults to `NODE_ENV`). |
+| `SENTRY_TRACES_SAMPLE_RATE` | API (optional) | Sentry performance tracing sample rate between `0` and `1` (defaults to `0`). |
 | `VITE_API_URL` | Web build | API base URL ending in `/api`; Vite bakes it into the bundle at build time. |
+| `VITE_SENTRY_DSN` | Web build (optional) | Sentry DSN for browser error tracking. Leave unset to disable Sentry. |
+| `VITE_SENTRY_ENVIRONMENT` | Web build (optional) | Sentry environment tag for the web bundle (defaults to Vite `MODE`). |
+| `VITE_SENTRY_TRACES_SAMPLE_RATE` | Web build (optional) | Sentry browser tracing sample rate between `0` and `1` (defaults to `0`). |
 | `DMS_OWNER_PASSWORD` | One-time owner bootstrap | Strong, unique owner password. Never use `admin123`. |
 | `DMS_OWNER_EMAIL` | One-time owner bootstrap | Production owner's email address. |
 | `DMS_OWNER_NAME` | One-time owner bootstrap | Owner's display name. |
@@ -37,9 +44,14 @@ customer. Remove `DMS_OWNER_PASSWORD` from the host after bootstrap. Never set
 request and supplies the user, organization, and session headers itself. Do not
 set development `DMS_AUTH_*` variables in production.
 
-If the API host does not provide Chromium, configure `PUPPETEER_EXECUTABLE_PATH`
-to point to its installed Chrome/Chromium binary; server-side PDFs use
-Puppeteer.
+### Chromium / Puppeteer for server-side PDFs
+
+Server-side PDF generation (sale invoices, purchase orders, payment receipts, return documents, and customer statements) uses Puppeteer (`apps/server/src/services/*-pdf.ts`). Every PDF service checks `PUPPETEER_EXECUTABLE_PATH` first, then probes `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, `/usr/bin/chromium`, and `/usr/bin/chromium-browser`, and finally falls back to Puppeteer's managed browser cache. Each PDF request launches and closes its own headless browser instance.
+
+On hosts without a system Chromium binary (such as standard Render web services or slim Docker images), either:
+
+- Install Chromium in the container/image and set `PUPPETEER_EXECUTABLE_PATH` (for example `/usr/bin/chromium`), **or**
+- Install Puppeteer's managed Chrome during the build (`pnpm --filter @dms/server exec puppeteer browsers install chrome`) and ensure the host has Chromium's required shared libraries (`libnss3`, `libatk-bridge2.0-0`, `libgbm1`, `libasound2`, etc.).
 
 ## 2. Build and deploy
 
@@ -60,6 +72,25 @@ Neon snapshot/branch, then apply the committed migrations using the direct URL:
 pnpm db:migrate:deploy
 pnpm build
 ```
+
+`pnpm --filter @dms/server build` compiles the API and its workspace TypeScript
+dependencies (`@dms/db`, `@dms/shared`) into `apps/server/dist/index.mjs` using
+esbuild. Start the compiled API in production with Node (no `tsx` runtime):
+
+```sh
+pnpm --filter @dms/server start
+# runs: node dist/index.mjs
+```
+
+Example Render web service configuration for the API:
+
+- **Build Command:** `pnpm install --frozen-lockfile && pnpm db:generate && pnpm --filter @dms/server build`
+- **Start Command:** `pnpm --filter @dms/server start`
+- **Health Check Path:** `/api/health`
+
+The server handles `SIGTERM` and `SIGINT` gracefully (drains in-flight HTTP
+requests, disconnects Prisma, flushes Sentry if enabled, and enforces a 10s
+shutdown timeout).
 
 Deploy the API service and static `apps/web/dist` output after the build passes.
 The database schema declares `DATABASE_URL_UNPOOLED` as Prisma's `directUrl`, so
@@ -117,6 +148,9 @@ in-memory store, so the current limits assume one API process. Behind a proxy,
 to identify visitors correctly.
 
 ## 4. Backup and restore rehearsal
+
+See [BACKUPS.md](BACKUPS.md) for the full backup schedule, `scripts/backup-db.sh`
+logical dump usage, retention policy, and Neon PITR restore procedures.
 
 Before the first production migration, create a Neon baseline snapshot/branch
 from the production database. Keep the provider's automatic recovery/PITR

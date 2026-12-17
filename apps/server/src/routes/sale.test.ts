@@ -6,7 +6,7 @@ import { ORGANIZATION_HEADER, USER_ENV_VAR, USER_HEADER } from "../middleware/au
 const { models, transaction } = vi.hoisted(() => {
   const models = {
     documentSequence: { upsert: vi.fn().mockResolvedValue({ lastNumber: 1 }) },
-    member: { findFirst: vi.fn(async () => ({ role: "owner" })) },
+    member: { findFirst: vi.fn() },
     sale: {
       findMany: vi.fn(),
       count: vi.fn(),
@@ -30,6 +30,8 @@ const { models, transaction } = vi.hoisted(() => {
     inventoryLog: { create: vi.fn() },
     stockBatch: { findMany: vi.fn(), update: vi.fn() },
     companySettings: { findUnique: vi.fn() },
+    orderBooker: { findFirst: vi.fn() },
+    auditLog: { create: vi.fn() },
   };
 
   // `$transaction` receives an interactive callback: the real client hands it a
@@ -130,6 +132,9 @@ beforeEach(() => {
   // No batches are tracked for this product, so FEFO has nothing to touch.
   models.stockBatch.findMany.mockResolvedValue([]);
   models.companySettings.findUnique.mockResolvedValue(null);
+  models.member.findFirst.mockResolvedValue({ id: "mem_1", role: "owner" });
+  models.orderBooker.findFirst.mockResolvedValue({ id: "ob_1" });
+  models.auditLog.create.mockResolvedValue({ id: "audit_1" });
 });
 
 describe("organization context", () => {
@@ -412,6 +417,45 @@ describe("POST /api/sales", () => {
         }),
       })
     );
+  });
+
+  it("refuses creating a sale directly with Cancelled status", async () => {
+    const res = await request(app)
+      .post("/api/sales")
+      .set(auth())
+      .send({ ...validBody, status: "Cancelled" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_SALE_STATUS");
+    expect(models.sale.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a salesmanId that does not belong to the organization", async () => {
+    models.member.findFirst.mockImplementation(async (args?: { where?: { userId?: string } }) =>
+      args?.where?.userId === "usr_foreign" ? null : { id: "mem_1", role: "owner" }
+    );
+
+    const res = await request(app)
+      .post("/api/sales")
+      .set(auth())
+      .send({ ...validBody, salesmanId: "usr_foreign" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("SALESMAN_NOT_IN_ORGANIZATION");
+    expect(models.sale.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects an orderBookerId that does not belong to the organization", async () => {
+    models.orderBooker.findFirst.mockResolvedValue(null);
+
+    const res = await request(app)
+      .post("/api/sales")
+      .set(auth())
+      .send({ ...validBody, orderBookerId: "ob_foreign" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("ORDER_BOOKER_NOT_IN_ORGANIZATION");
+    expect(models.sale.create).not.toHaveBeenCalled();
   });
 
   it("derives the total server side and refuses to bank a client tax figure", async () => {
@@ -993,6 +1037,55 @@ describe("PUT /api/sales/:id", () => {
     expect(res.body.code).toBe("USE_CANCEL_ENDPOINT");
     expect(models.sale.update).not.toHaveBeenCalled();
     expect(models.inventory.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("preserves a Prisma Decimal discount when flipping isInterState without passing discount", async () => {
+    models.sale.findFirst
+      .mockResolvedValueOnce({ status: "Pending" })
+      .mockResolvedValueOnce({
+        discount: { toString: () => "10.00" },
+        isInterState: false,
+        items: [{ id: "si_1", productId: "prod_1", quantity: 2, unitPrice: { toString: () => "50.00" }, taxPercent: 10 }],
+      });
+    models.product.findMany.mockResolvedValue([{ id: "prod_1", gstApplicable: true, gstRate: 10 }]);
+    models.sale.update.mockResolvedValue(saleFixture({ totalAmount: 100, amountPaid: 0 }));
+
+    const res = await request(app)
+      .put("/api/sales/sal_1")
+      .set(auth())
+      .send({ isInterState: true });
+
+    expect(res.status).toBe(200);
+    // 2 * 50 = 100 subtotal + 10 tax - 10 preserved Decimal discount = 100
+    expect(models.sale.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          totalAmount: 100,
+          taxAmount: 10,
+          igstAmount: 10,
+        }),
+      })
+    );
+  });
+
+  it("refuses an update that drives totalAmount below amountPaid", async () => {
+    models.sale.findFirst
+      .mockResolvedValueOnce({ status: "Pending" })
+      .mockResolvedValueOnce({
+        discount: { toString: () => "0.00" },
+        isInterState: false,
+        items: [{ id: "si_1", productId: "prod_1", quantity: 2, unitPrice: { toString: () => "50.00" }, taxPercent: 0 }],
+      });
+    models.product.findMany.mockResolvedValue([{ id: "prod_1", gstApplicable: false, gstRate: 0 }]);
+    models.sale.update.mockResolvedValue(saleFixture({ totalAmount: 50, amountPaid: 80 }));
+
+    const res = await request(app)
+      .put("/api/sales/sal_1")
+      .set(auth())
+      .send({ discount: 50 });
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("TOTAL_BELOW_AMOUNT_PAID");
   });
 
   it("refuses to edit an invoice that is cancelled", async () => {

@@ -28,10 +28,12 @@ export function StockShortagesCard() {
   );
 
   const lowRows = useMemo(() => data?.data ?? [], [data?.data]);
+
   const outOfStockCount = useMemo(
     () => lowRows.filter((r) => r.quantityOnHand <= 0).length,
     [lowRows]
   );
+
   const lowStockCount = lowRows.length - outOfStockCount;
 
   return (
@@ -114,6 +116,7 @@ export function StockShortagesCard() {
           <div className="space-y-2">
             {lowRows.slice(0, 4).map((row) => {
               const isOut = row.quantityOnHand <= 0;
+
               return (
                 <div
                   key={row.id}

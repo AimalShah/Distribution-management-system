@@ -18,11 +18,15 @@ export class MemoryCache {
     if (process.env.NODE_ENV === "test") return undefined;
 
     const entry = this.store.get(key);
+
     if (!entry) return undefined;
+
     if (Date.now() > entry.expiresAt) {
       this.store.delete(key);
+
       return undefined;
     }
+
     return entry.value as T;
   }
 
@@ -57,11 +61,14 @@ export class MemoryCache {
     factory: () => Promise<T>
   ): Promise<T> {
     const cached = this.get<T>(key);
+
     if (cached !== undefined) {
       return cached;
     }
+
     const fresh = await factory();
     this.set(key, fresh, ttlMs);
+
     return fresh;
   }
 }
@@ -75,14 +82,17 @@ export function buildCacheKey(
   params?: Record<string, unknown>
 ): string {
   const base = metric ? `${scope}:${organizationId}:${metric}` : `${scope}:${organizationId}`;
+
   if (!params || Object.keys(params).length === 0) {
     return base;
   }
+
   const parts = Object.entries(params)
     .filter(([, v]) => v !== undefined && v !== null && v !== "")
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => `${k}=${v instanceof Date ? v.toISOString() : String(v)}`)
     .join("&");
+
   return parts ? `${base}:${parts}` : base;
 }
 
@@ -101,9 +111,11 @@ export function invalidateTenantMetrics(
     // that moves money for a customer has to age it out too.
     serverCache.deletePrefix(`credit:${organizationId}`);
   }
+
   if (scope === "all" || scope === "purchases") {
     serverCache.deletePrefix(`reports:purchase:${organizationId}`);
   }
+
   if (scope === "all" || scope === "inventory" || scope === "sales" || scope === "purchases") {
     serverCache.deletePrefix(`reports:inventory:${organizationId}`);
     serverCache.deletePrefix(`inventory:low-stock:${organizationId}`);

@@ -10,7 +10,6 @@ import {
   X,
   Users,
   RefreshCw,
-  Lock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { invalidateDomains } from "../lib/mutation";
@@ -412,20 +411,6 @@ export default function PermissionPage() {
                     })}
                   </TableBody>
                 </Table>
-              </div>
-
-              {/* Note on Coming Soon policy extensions */}
-              <div className="rounded-lg border border-dashed border-border p-4 mt-6 bg-muted/30 flex items-start gap-3">
-                <Lock className="size-5 text-muted-foreground mt-0.5 flex-shrink-0" />
-                <div className="text-xs space-y-1">
-                  <p className="font-medium text-foreground">
-                    Attribute-based access control (ABAC) and custom expression rules: Coming Soon
-                  </p>
-                  <p className="text-muted-foreground">
-                    Checkpoint 06 RBAC engine enforces strict resource-action scopes across all API routes.
-                    Custom dynamic conditions and field-level masking will extend this matrix in subsequent releases.
-                  </p>
-                </div>
               </div>
             </CardContent>
           </Card>

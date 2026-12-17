@@ -7,6 +7,22 @@ import { badRequest, forbidden, unauthorized } from "../http/errors";
 
 const queryTokenSchema = z.string().trim().min(1);
 
+/**
+ * Only GET document endpoints opened via `window.open()` (where browsers cannot
+ * attach custom Authorization headers in cross-origin / Electron bearer mode)
+ * are permitted to authenticate via `?token=`. All other API, mutation, and
+ * bootstrap endpoints must use cookies or the `Authorization: Bearer` header.
+ */
+const QUERY_TOKEN_ALLOWED_PATH =
+  /^\/api\/(?:(?:sales|purchases|returns|payments)\/[^/]+\/(?:pdf|html|print|receipt(?:\/print)?)|(?:customers|suppliers)\/[^/]+\/(?:statement|ledger)\/(?:pdf|html|print))$/;
+
+const allowsQueryToken = (req: Request): boolean => {
+  if (req.method !== "GET") return false;
+  const fullPath = `${req.baseUrl}${req.path}`;
+
+  return QUERY_TOKEN_ALLOWED_PATH.test(fullPath);
+};
+
 type Session = NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>;
 
 /**
@@ -50,14 +66,22 @@ const assertAccountUsable = (user: {
  * middleware below is written as a promise and routed to `next` explicitly.
  */
 const handle =
-  (fn: (req: Request, session: Session) => Promise<void>, auth: Auth): RequestHandler =>
+  (
+    fn: (req: Request, session: Session) => Promise<void>,
+    auth: Auth,
+    options: { allowDocumentQueryToken?: boolean } = {}
+  ): RequestHandler =>
   (req: Request, _res: Response, next: NextFunction) => {
     const headers = fromNodeHeaders(req.headers);
 
-    // Support token query parameter for direct browser navigations (PDF downloads, print views)
-    // where window.open() cannot attach an Authorization header in cross-origin environments.
-    if (!headers.get("authorization")) {
-      const parsed = queryTokenSchema.safeParse(req.query.token || req.query.auth_token);
+    // Support `?token=` ONLY on direct GET document navigations (PDF downloads,
+    // HTML print views) where window.open() cannot attach an Authorization header.
+    if (
+      options.allowDocumentQueryToken &&
+      !headers.get("authorization") &&
+      allowsQueryToken(req)
+    ) {
+      const parsed = queryTokenSchema.safeParse(req.query.token);
 
       if (parsed.success) {
         headers.set("authorization", `Bearer ${parsed.data}`);
@@ -112,7 +136,7 @@ export const sessionAuthContext = (auth: Auth): RequestHandler =>
     }
 
     req.auth = { organizationId, userId: user.id, sessionId: session.id };
-  }, auth);
+  }, auth, { allowDocumentQueryToken: true });
 
 /**
  * The session counterpart to `bootstrapAuthContext`: a signed-in user with no
