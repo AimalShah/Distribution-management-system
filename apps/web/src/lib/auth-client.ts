@@ -22,11 +22,18 @@ const readToken = () => {
  * no cookie jar worth relying on, so it sets `VITE_SERVER_URL` and runs on the
  * bearer token the server returns in `set-auth-token` instead.
  */
-const configuredServerUrl =
-  import.meta.env.VITE_SERVER_URL ||
-  (import.meta.env.VITE_API_URL
-    ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "")
-    : "");
+const isSameOriginProxyHost =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "am-enterprise.org" ||
+    window.location.hostname.endsWith(".am-enterprise.org") ||
+    window.location.hostname.endsWith(".workers.dev"));
+
+const configuredServerUrl = isSameOriginProxyHost
+  ? ""
+  : import.meta.env.VITE_SERVER_URL ||
+    (import.meta.env.VITE_API_URL
+      ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "")
+      : "");
 
 export const authClient = createAuthClient({
   baseURL:

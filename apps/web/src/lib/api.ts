@@ -3,11 +3,18 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { AUTH_TOKEN_KEY } from "./auth-client";
 
-const configuredApiUrl =
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.VITE_SERVER_URL
-    ? `${import.meta.env.VITE_SERVER_URL.replace(/\/+$/, "")}/api`
-    : "/api");
+const isSameOriginProxyHost =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "am-enterprise.org" ||
+    window.location.hostname.endsWith(".am-enterprise.org") ||
+    window.location.hostname.endsWith(".workers.dev"));
+
+const configuredApiUrl = isSameOriginProxyHost
+  ? "/api"
+  : import.meta.env.VITE_API_URL ||
+    (import.meta.env.VITE_SERVER_URL
+      ? `${import.meta.env.VITE_SERVER_URL.replace(/\/+$/, "")}/api`
+      : "/api");
 
 export const apiBaseUrl = configuredApiUrl;
 
