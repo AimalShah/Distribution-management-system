@@ -200,6 +200,12 @@ export const startTenantMutationStream = (organizationId: string): (() => void) 
           return;
         }
 
+        if (response.status === 429) {
+          // Stop reconnecting if the edge/server is rate-limiting so we don't
+          // amplify a 429 storm; SWR revalidation still keeps views fresh.
+          return;
+        }
+
         if (!response.ok || !response.body) {
           throw new Error(`Mutation stream failed with ${response.status}`);
         }
@@ -245,7 +251,8 @@ export const startTenantMutationStream = (organizationId: string): (() => void) 
 
       if (closed) return;
       reconnects += 1;
-      const delay = Math.min(30_000, 1_000 * 2 ** Math.min(reconnects - 1, 5));
+      if (reconnects > 5) return;
+      const delay = Math.min(30_000, 3_000 * 2 ** Math.min(reconnects - 1, 4));
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, delay);
         controller.signal.addEventListener("abort", () => {
